@@ -79,3 +79,10 @@ mod confirmation_tests{
   assert_eq!(frame.inner_margin,Margin::same(24));
  }
 }
+
+pub fn singleline(text:&mut dyn egui::TextBuffer)->egui::TextEdit<'_>{
+ egui::TextEdit::singleline(text).margin(Margin::symmetric(8,5))
+}
+pub fn multiline(text:&mut dyn egui::TextBuffer)->egui::TextEdit<'_>{
+ egui::TextEdit::multiline(text).margin(Margin::symmetric(8,5))
+}

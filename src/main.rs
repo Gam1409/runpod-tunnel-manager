@@ -13,7 +13,7 @@ struct App{
  tunnel:Option<Tunnel>,wanted:bool,epoch:u64,retry:Instant,attempt:u32,connecting:bool,
  pending:bool,health_pending:bool,health_at:Instant,health:Vec<(String,bool)>,
  tx:Sender<Event>,rx:Receiver<Event>,logs:Vec<journal::Entry>,status:String,log_query:String,log_level:usize,
- key_name:String,key_path:String,key_paste:Zeroizing<String>,paste_mode:bool,key_feedback:Option<(bool,String)>,agent_pending:bool,api_check_pending:bool,api_feedback:Option<(bool,String)>,agent_status:Option<(bool,String)>,key_cache:std::collections::HashMap<String,Result<vault::KeyInfo,String>>,delete_key:Option<String>,confirm_stop:bool,confirm_bootstrap:bool,confirm_start:bool,
+ key_name:String,key_path:String,key_paste:Zeroizing<String>,paste_mode:bool,key_feedback:Option<(bool,String)>,agent_pending:bool,api_check_pending:bool,api_feedback:Option<(bool,String)>,agent_status:Option<(bool,String)>,key_cache:std::collections::HashMap<String,Result<vault::KeyInfo,String>>,delete_key:Option<String>,confirm_stop:bool,confirm_bootstrap:bool,confirm_start:bool,new_tunnel:Option<Forward>,
  balance:Option<f64>,balance_pending:bool,settings_dirty:bool,pods_loaded:bool,last_theme:Option<bool>,profile_json:String, next_refresh:Instant, #[cfg(windows)] tray:Option<tray::Tray>, #[cfg(windows)] tray_attempted:bool,
 }
 impl App{
@@ -21,7 +21,7 @@ impl App{
   let(tx,rx)=mpsc::channel();let mut logs=vec![];
   let settings=Settings::load().unwrap_or_else(|e|{logs.push(journal::Entry::new(format!("Settings: {e}"),journal::Level::Warning));Settings::default()});
   let key=keyring::Entry::new("RunPodTunnelManager","api").ok().and_then(|e|e.get_password().ok()).unwrap_or_default();
-  Self{settings,key:Zeroizing::new(key),pods:vec![],selected:String::new(),section:0,tunnel:None,wanted:false,epoch:0,retry:Instant::now(),attempt:0,connecting:false,pending:false,health_pending:false,health_at:Instant::now(),health:vec![],tx,rx,logs,status:"Ready. Refresh Pods to begin.".into(),log_query:String::new(),log_level:0,key_name:String::new(),key_path:String::new(),key_paste:Zeroizing::new(String::new()),paste_mode:false,key_feedback:None,agent_pending:false,api_check_pending:false,api_feedback:None,agent_status:None,key_cache:std::collections::HashMap::new(),delete_key:None,confirm_stop:false,confirm_bootstrap:false,confirm_start:false,balance:None,balance_pending:false,settings_dirty:false,pods_loaded:false,last_theme:None,profile_json:String::new(),next_refresh:Instant::now(),#[cfg(windows)] tray:None,#[cfg(windows)] tray_attempted:false}
+  Self{settings,key:Zeroizing::new(key),pods:vec![],selected:String::new(),section:0,tunnel:None,wanted:false,epoch:0,retry:Instant::now(),attempt:0,connecting:false,pending:false,health_pending:false,health_at:Instant::now(),health:vec![],tx,rx,logs,status:"Ready. Refresh Pods to begin.".into(),log_query:String::new(),log_level:0,key_name:String::new(),key_path:String::new(),key_paste:Zeroizing::new(String::new()),paste_mode:false,key_feedback:None,agent_pending:false,api_check_pending:false,api_feedback:None,agent_status:None,key_cache:std::collections::HashMap::new(),delete_key:None,confirm_stop:false,confirm_bootstrap:false,confirm_start:false,new_tunnel:None,balance:None,balance_pending:false,settings_dirty:false,pods_loaded:false,last_theme:None,profile_json:String::new(),next_refresh:Instant::now(),#[cfg(windows)] tray:None,#[cfg(windows)] tray_attempted:false}
  }
  fn note(&mut self,s:impl Into<String>){let s=s.into();let level=journal::classify(&s);if self.logs.len()>=500{self.logs.remove(0);}self.logs.push(journal::Entry::new(s.clone(),level));self.status=s;}
  fn save(&mut self){match self.settings.save(){Ok(())=>{self.settings_dirty=false;self.note("Settings saved.");},Err(e)=>self.note(e)}}
@@ -36,7 +36,7 @@ impl App{
   self.connecting=true;self.note("Resolving fresh Pod address...");
   thread::spawn(move||{let result=(||{let p=Client::new(&key)?.pod(&id)?;let public=if !profile.identity.is_empty(){Some(vault::add_to_agent(&profile.identity)?)}else{None};Tunnel::open(&p,&profile,public.as_deref())})();let _=tx.send(Event::Connected(epoch,result));});
  }
- fn idle(&self)->bool{!self.wanted&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.agent_pending&&!self.api_check_pending&&self.delete_key.is_none()}
+ fn idle(&self)->bool{!self.wanted&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.agent_pending&&!self.api_check_pending&&self.delete_key.is_none()&&self.new_tunnel.is_none()}
  fn events(&mut self){
   while let Ok(e)=self.rx.try_recv(){match e{
    Event::Pods(r)=>{self.pending=false;match r{Ok(p)=>{self.pods_loaded=true;self.pods=p;if !self.wanted&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.pods.iter().any(|p|p.id==self.selected){self.selected=self.pods.first().map(|p|p.id.clone()).unwrap_or_default();}if !self.logs.iter().any(|e|e.message=="Pod list refreshed."){self.note("Pod list refreshed.");}},Err(e)=>self.note(e)}},
@@ -66,7 +66,9 @@ impl App{
   let hours=match self.balance{Some(b) if total>0.0=>format!("~{:.1} {}",(b/total).max(0.0),tr(ru,"h, compute only","ч, без хранения")),_=>tr(ru,"Compute only","Только вычисления").into()};
   let connected=self.tunnel.is_some();let ready=self.health.iter().filter(|(_,ok)|*ok).count();let count=self.settings.profiles[self.settings.selected].forwards.iter().filter(|f|f.enabled).count();
   let state=if connected{tr(ru,"SSH active","SSH активен")}else if self.connecting||self.wanted{tr(ru,"Connecting","Подключение")}else{tr(ru,"Disconnected","Отключено")};
-  ui.columns(3,|cols|{style::metric(&mut cols[0],tr(ru,"Account balance","Баланс аккаунта"),&balance,tr(ru,"RunPod prepaid","RunPod, предоплата"));style::metric(&mut cols[1],tr(ru,"Compute / hour","Расходы в час"),&cost,&hours);style::metric(&mut cols[2],tr(ru,"Connection","Подключение"),state,&format!("{ready}/{count} {}",tr(ru,"checks passed","проверок пройдено")));});
+  let ready_text=format!("{ready}/{count} {}",tr(ru,"checks passed","проверок пройдено"));
+  let metric_items=[(tr(ru,"Account balance","Баланс аккаунта"),balance.as_str(),tr(ru,"RunPod prepaid","RunPod, предоплата")),(tr(ru,"Compute / hour","Расходы в час"),cost.as_str(),hours.as_str()),(tr(ru,"Connection","Подключение"),state,ready_text.as_str())];
+  if ui.available_width()>=780.0{ui.columns(3,|cols|{for (col,(label,value,detail)) in cols.iter_mut().zip(metric_items){style::metric(col,label,value,detail);}});}else{for (label,value,detail) in metric_items{style::metric(ui,label,value,detail);}}
   if self.balance.is_some_and(|b|b<2.0){ui.colored_label(style::AMBER,tr(ru,"Low balance: check running Pods.","Низкий баланс: проверьте активные Pods."));}
   if self.key.trim().is_empty(){style::full_card(ui,|ui|{ui.label(egui::RichText::new(tr(ru,"Get started","Первое подключение")).strong().size(19.0));ui.label(tr(ru,"Add the RunPod account API key in Settings to load your Pods.","Добавьте API-ключ аккаунта RunPod в настройках, чтобы загрузить список Pods."));if ui.add(style::primary(tr(ru,"Open settings","Открыть настройки"))).clicked(){self.section=4;}});}
   let idle=self.idle();
@@ -99,15 +101,30 @@ impl App{
    ui.label(egui::RichText::new(tr(ru,"Disconnecting tunnels does not stop cloud billing.","Отключение туннелей не останавливает оплату Pod.")).weak().small());
   });
   style::full_card(ui,|ui|{
-   ui.label(egui::RichText::new(tr(ru,"Tunnels","Туннели")).strong().size(19.0));
-   ui.separator();
-   for f in &self.settings.profiles[self.settings.selected].forwards{if f.enabled{
-    let (label,color)=if let Some((_,ok))=self.health.iter().find(|(n,_)|n==&f.name){if *ok{(tr(ru,"Ready","Готов"),style::GREEN)}else{(tr(ru,"Not ready","Не готов"),style::AMBER)}}else if connected||self.connecting{(tr(ru,"Checking","Проверка"),style::AMBER)}else{(tr(ru,"Offline","Отключён"),ui.visuals().weak_text_color())};
-    ui.separator();
-    ui.add(egui::Label::new(egui::RichText::new(&f.name).strong()).wrap());
-    ui.horizontal_wrapped(|ui|{ui.colored_label(color,label);ui.monospace(format!("127.0.0.1:{} → {}",f.local,f.remote));if ui.small_button(tr(ru,"Copy URL","Копировать")).clicked(){ui.ctx().copy_text(format!("http://127.0.0.1:{}",f.local));}});
-   }}
-
+   let id=ui.make_persistent_id("dashboard_tunnels");
+   let state=egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(),id,false);
+   let (_toggle,header,_body)=state.show_header(ui,|ui|{
+    ui.horizontal_wrapped(|ui|{
+     ui.label(egui::RichText::new(tr(ru,"Tunnels","Туннели")).strong().size(18.0));
+     ui.label(egui::RichText::new(format!("{ready}/{count} {}",tr(ru,"Ready","Готов"))).weak().small());
+     ui.add_enabled(idle,egui::Button::new(tr(ru,"+ Add tunnel","+ Добавить туннель"))).clicked()
+    }).inner
+   }).body_unindented(|ui|{
+    ui.add_space(6.0);
+    let forwards=&self.settings.profiles[self.settings.selected].forwards;
+    for f in forwards{
+     let (label,color)=if !f.enabled{(tr(ru,"Disabled","Выключен"),ui.visuals().weak_text_color())}else if let Some((_,ok))=self.health.iter().find(|(n,_)|n==&f.name){if *ok{(tr(ru,"Ready","Готов"),style::GREEN)}else{(tr(ru,"Not ready","Не готов"),style::AMBER)}}else if connected||self.connecting{(tr(ru,"Checking","Проверка"),style::AMBER)}else{(tr(ru,"Offline","Отключён"),ui.visuals().weak_text_color())};
+     ui.separator();
+     ui.add(egui::Label::new(egui::RichText::new(&f.name).strong()).wrap());
+     ui.horizontal_wrapped(|ui|{ui.colored_label(color,label);ui.monospace(format!("127.0.0.1:{} → {}",f.local,f.remote));if ui.add_enabled(f.enabled,egui::Button::new(tr(ru,"Copy URL","Копировать")).small()).clicked(){ui.ctx().copy_text(format!("http://127.0.0.1:{}",f.local));}});
+    }
+    if forwards.is_empty(){ui.label(tr(ru,"No active tunnels","Нет активных туннелей"));}
+   });
+   if header.inner{
+    let p=&self.settings.profiles[self.settings.selected];
+    let free=(18000_u16..=65535).find(|port|!p.forwards.iter().any(|f|f.local==*port)).unwrap_or(18000);
+    self.new_tunnel=Some(Forward::new("",free,8000,""));
+   }
   });
   style::full_card(ui,|ui|{
    egui::CollapsingHeader::new(tr(ru,"Advanced SSH setup","Дополнительно: настройка SSH")).show(ui,|ui|{
@@ -122,6 +139,40 @@ impl App{
 
    });
   });
+ }
+ fn add_tunnel_dialog(&mut self,ctx:&egui::Context){
+  let Some(mut draft)=self.new_tunnel.take()else{return};
+  let ru=self.settings.language();
+  let selected=self.settings.selected;
+  let p=&self.settings.profiles[selected];
+  let modal=egui::Modal::new(egui::Id::new("new_tunnel")).frame(style::confirmation_frame(ctx)).show(ctx,|ui|{
+   ui.set_width((ctx.screen_rect().width()-96.0).clamp(240.0,480.0));
+   ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);
+   ui.spacing_mut().item_spacing.y=9.0;
+   ui.label(egui::RichText::new(tr(ru,"+ Add tunnel","+ Добавить туннель")).size(24.0).strong());
+   ui.label(egui::RichText::new(&p.name).weak());ui.add_space(8.0);
+   ui.label(tr(ru,"Service name","Название сервиса"));
+   ui.add(style::singleline(&mut draft.name).desired_width((ui.available_width()-22.0).max(0.0)));
+   ui.horizontal_wrapped(|ui|{
+    ui.label(tr(ru,"Local port","Локальный порт"));ui.add(egui::DragValue::new(&mut draft.local).range(1..=65535));
+    ui.label("→");ui.label(tr(ru,"Remote port","Удалённый порт"));ui.add(egui::DragValue::new(&mut draft.remote).range(1..=65535));
+   });
+   ui.label(tr(ru,"Health check path","Путь проверки"));
+   ui.add(style::singleline(&mut draft.health_path).hint_text(tr(ru,"TCP if empty","TCP, если пусто")).desired_width((ui.available_width()-22.0).max(0.0)));
+   let valid=!draft.name.trim().is_empty()&&draft.local!=0&&draft.remote!=0&&!p.forwards.iter().any(|f|f.enabled&&f.local==draft.local)&& (draft.health_path.is_empty()||(draft.health_path.starts_with('/')&&!draft.health_path.starts_with("//")&&!draft.health_path.chars().any(|c|c.is_control())))&&p.forwards.len()<64;
+   if p.forwards.iter().any(|f|f.enabled&&f.local==draft.local){ui.colored_label(style::AMBER,tr(ru,"Local port already used","Локальный порт уже используется"));}
+   ui.add_space(12.0);ui.separator();ui.add_space(10.0);
+   let mut choice=0;
+   ui.with_layout(egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),|ui|{
+    if ui.add_enabled(valid&&self.idle(),style::primary(tr(ru,"Save","Сохранить"))).clicked(){choice=2;}
+    if ui.button(tr(ru,"Cancel","Отмена")).clicked(){choice=1;}
+   });choice
+  });
+  match modal.inner{
+   2=>{self.settings.profiles[selected].forwards.push(draft);self.settings_dirty=true;self.save();},
+   1=>{},
+   _=>{if !modal.should_close(){self.new_tunnel=Some(draft);}}
+  }
  }
  fn confirmations(&mut self,ctx:&egui::Context){
   let ru=self.settings.language();
@@ -220,7 +271,7 @@ impl App{
     style::section(ui,tr(ru,"Connection settings","Параметры подключения"));
     ui.columns(2,|cols|{
      cols[0].label(egui::RichText::new(tr(ru,"Profile name","Название профиля")).weak().size(13.0));
-     self.settings_dirty|=cols[0].add(egui::TextEdit::singleline(&mut p.name).desired_width((cols[0].available_width()-18.0).max(0.0))).changed();
+     self.settings_dirty|=cols[0].add(style::singleline(&mut p.name).desired_width((cols[0].available_width()-18.0).max(0.0))).changed();
      cols[1].label(egui::RichText::new(tr(ru,"SSH identity","SSH-ключ")).weak().size(13.0));
      egui::ComboBox::from_id_salt("key_select").width((cols[1].available_width()-18.0).max(0.0)).truncate().selected_text(if p.identity.is_empty(){tr(ru,"System SSH agent","Системный SSH-агент")}else{&p.identity}).show_ui(&mut cols[1],|ui|{
       self.settings_dirty|=ui.selectable_value(&mut p.identity,String::new(),tr(ru,"System SSH agent","Системный SSH-агент")).changed();
@@ -241,9 +292,9 @@ impl App{
      });
      ui.columns(2,|cols|{
       cols[0].label(egui::RichText::new(tr(ru,"Service name","Название сервиса")).weak().size(13.0));
-      self.settings_dirty|=cols[0].add(egui::TextEdit::singleline(&mut f.name).desired_width((cols[0].available_width()-18.0).max(0.0))).changed();
+      self.settings_dirty|=cols[0].add(style::singleline(&mut f.name).desired_width((cols[0].available_width()-18.0).max(0.0))).changed();
       cols[1].label(egui::RichText::new(tr(ru,"Health check path","Путь проверки")).weak().size(13.0));
-      self.settings_dirty|=cols[1].add(egui::TextEdit::singleline(&mut f.health_path).hint_text(tr(ru,"TCP if empty","TCP, если пусто")).desired_width((cols[1].available_width()-18.0).max(0.0))).changed();
+      self.settings_dirty|=cols[1].add(style::singleline(&mut f.health_path).hint_text(tr(ru,"TCP if empty","TCP, если пусто")).desired_width((cols[1].available_width()-18.0).max(0.0))).changed();
      });
      ui.horizontal_wrapped(|ui|{
       ui.label(egui::RichText::new(tr(ru,"Local port","Локальный порт")).weak().size(13.0));
@@ -260,7 +311,7 @@ impl App{
   });
   egui::CollapsingHeader::new(tr(ru,"JSON import and export","Импорт и экспорт JSON")).show(ui,|ui|{
    if ui.button(tr(ru,"Export and copy","Экспортировать и копировать")).clicked(){match profile::export_profile(&self.settings.profiles[self.settings.selected]){Ok(s)=>{self.profile_json=s.clone();ui.ctx().copy_text(s);},Err(e)=>self.note(e)}}
-   ui.add(egui::TextEdit::multiline(&mut self.profile_json).desired_rows(5).desired_width((ui.available_width()-18.0).max(0.0)).hint_text("JSON"));
+   ui.add(style::multiline(&mut self.profile_json).desired_rows(5).desired_width((ui.available_width()-18.0).max(0.0)).hint_text("JSON"));
    if ui.add_enabled(idle,egui::Button::new(tr(ru,"Import as new profile","Импортировать как новый профиль"))).clicked(){match profile::import_profile(&self.profile_json){Ok(p)=>{self.settings.profiles.push(p);self.settings.selected=self.settings.profiles.len()-1;self.save();},Err(e)=>self.note(e)}}
   });
  }
@@ -268,7 +319,7 @@ impl App{
   let ru=self.settings.language();
   ui.horizontal_wrapped(|ui|{
    ui.label(tr(ru,"Filter","Фильтр"));
-   ui.add(egui::TextEdit::singleline(&mut self.log_query).desired_width(220.0).hint_text(tr(ru,"Search messages","Поиск по сообщениям")));
+   ui.add(style::singleline(&mut self.log_query).desired_width(220.0).hint_text(tr(ru,"Search messages","Поиск по сообщениям")));
    egui::ComboBox::from_id_salt("log_level").selected_text([tr(ru,"All","Все"),"INFO","WARN","ERROR"][self.log_level]).show_ui(ui,|ui|{for (i,label) in [tr(ru,"All","Все"),"INFO","WARN","ERROR"].iter().enumerate(){ui.selectable_value(&mut self.log_level,i,*label);}});
    if ui.button(tr(ru,"Copy log","Копировать журнал")).clicked(){ui.ctx().copy_text(self.logs.iter().map(|e|format!("{} [{}] {}",e.time,e.level.label(),journal::localized(&e.message,ru))).collect::<Vec<_>>().join("\n"));}
    if ui.button(tr(ru,"Clear","Очистить")).clicked(){self.logs.clear();}
@@ -308,19 +359,19 @@ impl App{
    ui.label(egui::RichText::new(tr(ru,"Keys are stored in Windows Credential Manager. Nothing is sent to RunPod during import.","Ключи хранятся в диспетчере учётных данных Windows. При импорте ничего не отправляется в RunPod.")).weak());
    ui.add_enabled_ui(idle,|ui|{
     ui.label(tr(ru,"Key name","Название ключа"));
-    ui.add(egui::TextEdit::singleline(&mut self.key_name).desired_width(300.0).hint_text("Main"));
+    ui.add(style::singleline(&mut self.key_name).desired_width(300.0).hint_text("Main"));
     ui.horizontal_wrapped(|ui|{
      if ui.selectable_value(&mut self.paste_mode,false,tr(ru,"From file","Из файла")).changed(){use zeroize::Zeroize;self.key_paste.zeroize();self.key_feedback=None;}
      if ui.selectable_value(&mut self.paste_mode,true,tr(ru,"Paste private key","Вставить приватный ключ")).changed(){self.key_feedback=None;}
     });
     if self.paste_mode{
      ui.label(tr(ru,"OpenSSH private key text (hidden)","Содержимое приватного ключа OpenSSH (скрыто)"));
-     ui.add(egui::TextEdit::multiline(&mut *self.key_paste).password(true).desired_width((ui.available_width()-18.0).max(0.0)).desired_rows(4).hint_text("-----BEGIN OPENSSH PRIVATE KEY-----"));
+     ui.add(style::multiline(&mut *self.key_paste).password(true).desired_width((ui.available_width()-18.0).max(0.0)).desired_rows(4).hint_text("-----BEGIN OPENSSH PRIVATE KEY-----"));
      if ui.button(tr(ru,"Clear input","Очистить поле")).clicked(){use zeroize::Zeroize;self.key_paste.zeroize();}
     }else{
      ui.label(tr(ru,"Private key or matching .pub file","Приватный ключ или соответствующий файл .pub"));
      ui.horizontal(|ui|{
-      ui.add(egui::TextEdit::singleline(&mut self.key_path).desired_width((ui.available_width()-115.0).max(100.0)).hint_text("id_ed25519 / id_ed25519.pub"));
+      ui.add(style::singleline(&mut self.key_path).desired_width((ui.available_width()-115.0).max(100.0)).hint_text("id_ed25519 / id_ed25519.pub"));
       #[cfg(windows)] if ui.button(tr(ru,"Browse…","Обзор…")).clicked(){
        let mut dialog=rfd::FileDialog::new().set_title(tr(ru,"Select SSH key","Выберите SSH-ключ"));
        if let Some(home)=directories::UserDirs::new(){let ssh=home.home_dir().join(".ssh");if ssh.is_dir(){dialog=dialog.set_directory(ssh);}}
@@ -422,7 +473,7 @@ impl eframe::App for App{
      style::full_card(ui,|ui|{
       style::section(ui,tr(ru,"RunPod account","Аккаунт RunPod"));
       ui.label(tr(ru,"Account API key","API-ключ аккаунта RunPod"));
-      if ui.add_enabled(self.idle(),egui::TextEdit::singleline(&mut *self.key).password(true).desired_width((ui.available_width()-18.0).min(440.0).max(0.0))).changed(){self.api_feedback=None;}
+      if ui.add_enabled(self.idle(),style::singleline(&mut *self.key).password(true).desired_width((ui.available_width()-18.0).min(440.0).max(0.0))).changed(){self.api_feedback=None;}
       if ui.add_enabled(self.idle()&&!self.key.trim().is_empty(),egui::Button::new(tr(ru,"Verify API key","Проверить"))).clicked(){self.api_check_pending=true;self.api_feedback=None;let k=self.key.clone();let tx=self.tx.clone();thread::spawn(move||{let r=Client::new(&k).and_then(|c|{let count=c.pods()?.len();Ok((count,c.balance().is_ok()))});let _=tx.send(Event::ApiCheck(r));});}
       if self.api_check_pending{ui.spinner();}
       if let Some((ok,msg))=&self.api_feedback{ui.colored_label(if *ok{style::GREEN}else{style::AMBER},msg);}
@@ -446,6 +497,7 @@ impl eframe::App for App{
    }});
   });
   self.confirmations(ctx);
+  self.add_tunnel_dialog(ctx);
   ctx.request_repaint_after(Duration::from_millis(250));
  }
 }

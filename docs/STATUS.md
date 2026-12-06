@@ -42,3 +42,6 @@ The Settings page uses a language dropdown with native names Русский and 
 
 ## v0.5.8 dialog polish
 Explicit 24-point modal frame padding (instead of the default compact popup), 12-point section separation, dedicated rate card with 14-point padding, right-aligned 42-point action buttons and a stronger backdrop. Gateway fallback has its own row for translated labels. Adds regression test for frame padding. Windows visual verification pending.
+
+## v0.5.9 dashboard refinements
+Collapsed-by-default dashboard tunnel section with status count and Add Tunnel action. A modal validates name, ports and health path before saving into the current profile; edits blocked during active connection. Metric cards stack at narrower widths. Text input padding standardized to 8 horizontal / 5 vertical egui points. Windows visual verification pending.

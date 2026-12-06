@@ -161,6 +161,8 @@ pub fn tr<'a>(lang:Language,en:&'a str,ru:&'a str)->&'a str{
   "Interface language"=>["Oberflächensprache","Langue de l’interface","Lingua interfaccia","界面语言","表示言語","ภาษาอินเทอร์เฟซ","인터페이스 언어"][index],
   "Dark theme"=>["Dunkles Design","Thème sombre","Tema scuro","深色主题","ダークテーマ","ธีมมืด","어두운 테마"][index],
   "Save settings"=>["Einstellungen speichern","Enregistrer les paramètres","Salva impostazioni","保存设置","設定を保存","บันทึกการตั้งค่า","설정 저장"][index],
+  "Disabled"=>["Deaktiviert","Désactivé","Disabilitato","已禁用","無効","ปิดใช้งาน","비활성화"][index],
+  "Local port already used"=>["Lokaler Port bereits belegt","Port local déjà utilisé","Porta locale già utilizzata","本地端口已被使用","ローカルポートは使用済みです","พอร์ตภายในถูกใช้แล้ว","로컬 포트가 이미 사용 중"][index],
   _=>en
  }
 }
