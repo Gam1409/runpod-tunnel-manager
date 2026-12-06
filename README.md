@@ -1,6 +1,6 @@
 # RunPod Tunnel Manager
 
-[English](README.md) · [Русский](README.ru.md)
+[English](README.md) · [Русский](README.ru.md) · [GPL-3.0](LICENSE)
 
 <p align="center"><img src="assets/cube.svg" alt="Purple cube application icon" width="92"></p>
 
@@ -69,3 +69,7 @@ Development build. Automated compilation and local tests do not replace interact
 
 ## Interface languages
 Russian, English, German, French, Italian, Simplified Chinese, Japanese, Thai and Korean. Asian scripts use installed Windows fonts; if missing, install the corresponding Windows language fonts. Technical diagnostics may remain in English; Thai text shaping is subject to the egui renderer.
+
+## License
+
+RunPod Tunnel Manager is licensed under the GNU General Public License, version 3 only (SPDX: `GPL-3.0-only`). See [LICENSE](LICENSE) for the complete terms. You may use, study, modify and redistribute the program under those terms. When conveying binaries, comply with the applicable corresponding-source requirements of GPLv3. Third-party components retain their respective licenses.

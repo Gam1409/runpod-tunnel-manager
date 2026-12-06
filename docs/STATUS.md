@@ -48,3 +48,6 @@ Collapsed-by-default dashboard tunnel section with status count and Add Tunnel a
 
 ## v0.5.10 profile editor accordion
 The profile tunnel group can be collapsed, and each individual tunnel is collapsed by default with a summary of its name, ports and enabled configuration state (not a live connection status). Add Tunnel stays in the group header and uses the existing validated modal; additions in Profiles are staged until Save, while dashboard additions retain immediate persistence. Editing remains disabled during active connections; inspection stays available. Nine languages and legacy profile data retained. Windows visual verification pending.
+
+## v0.5.11 licensing
+Project licensed GPL-3.0-only. Root LICENSE, Cargo SPDX metadata, bilingual README notices, installer license page and installed copy. Release workflow includes a project source snapshot from the build revision with Cargo.lock, license and checksums. Third-party license notices, GPL compatibility and corresponding-source completeness must be reviewed before external binary distribution; repository visibility is unchanged.
