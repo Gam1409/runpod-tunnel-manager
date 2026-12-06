@@ -27,3 +27,6 @@ OpenSSH private keys are parsed locally; .pub selection resolves a neighboring p
 
 ## CI quality policy
 Compiler warnings are denied for this package via Cargo lints; fixes use explicit f32 stroke widths and remove obsolete, unused SSH helpers. Checkout and artifact actions use verified Node 24 versions. rustfmt check is advisory until the existing source is formatted; Clippy findings are initially advisory (cap-lints warn), while compiler errors and failed tests/builds still fail CI. Do not blanket-suppress new compiler warnings. A later formatting/lint baseline cleanup is required before making rustfmt and Clippy strict gates.
+
+## v0.5.4 Gateway discovery
+Reads ssh.proxy.username, host and port from REST v2. The fallback uses a fresh selected-Pod lookup; only the documented ssh.runpod.io:22 endpoint and a validated username are accepted. API-supplied shell command strings are never executed. Missing proxy metadata disables the fallback. Gateway shell support and trusted host-key enrollment still apply; direct SSH is required for local forwarding.

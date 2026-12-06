@@ -3,7 +3,7 @@ use serde_json::{Value,json};
 use std::time::Duration;
 const BASE:&str="https://api.runpod.io/v2";
 #[derive(Clone,Debug)]
-pub struct Pod {pub id:String,pub name:String,pub status:String,pub cost:f64,pub host:Option<String>,pub port:Option<u16>,pub actions:Vec<String>}
+pub struct Pod {pub id:String,pub name:String,pub status:String,pub cost:f64,pub host:Option<String>,pub port:Option<u16>,pub actions:Vec<String>,pub gateway:Option<String>}
 impl Pod {pub fn can_start(&self)->bool{self.status=="EXITED"&&self.actions.iter().any(|a|a=="start")}}
 pub struct Client {http:Http,key:zeroize::Zeroizing<String>,base:String}
 impl Client {
@@ -85,12 +85,16 @@ fn parse_pod(v:&Value)->Result<Pod,String>{
  let direct=&v["ssh"]["direct"];
  let host=direct["host"].as_str().or_else(||tcp.and_then(|p|p["ip"].as_str())).map(str::to_owned);
  let port=direct["port"].as_u64().or_else(||tcp.and_then(|p|p["public"].as_u64())).and_then(|p|u16::try_from(p).ok()).filter(|p|*p>0);
+ let proxy=&v["ssh"]["proxy"];
+ let gateway=if proxy["host"].as_str()==Some("ssh.runpod.io")&&proxy["port"].as_u64()==Some(22){proxy["username"].as_str().filter(|s|crate::bootstrap::validate_login(s)).map(str::to_owned)}else{None};
  let cost=v["cost"].as_f64().filter(|x|x.is_finite()&&*x>=0.0).ok_or("Missing hourly compute rate")?;
- Ok(Pod{id,name:v["name"].as_str().unwrap_or("Unnamed").into(),status:v["status"].as_str().unwrap_or("UNKNOWN").into(),cost,host,port,actions:v["actions"].as_array().map(|items|items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()})
+ Ok(Pod{id,name:v["name"].as_str().unwrap_or("Unnamed").into(),status:v["status"].as_str().unwrap_or("UNKNOWN").into(),cost,host,port,gateway,actions:v["actions"].as_array().map(|items|items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()})
 }
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn gateway_from_stopped_pod(){let p=parse_pod(&json!({"id":"abc","status":"EXITED","cost":0.59,"ssh":{"direct":null,"proxy":{"host":"ssh.runpod.io","port":22,"username":"abc-123"}}})).unwrap();assert_eq!(p.gateway.as_deref(),Some("abc-123"));assert!(p.port.is_none());}
+ #[test]fn gateway_rejects_untrusted_target(){for proxy in [json!({"host":"example.org","port":22,"username":"abc-123"}),json!({"host":"ssh.runpod.io","port":22,"username":"-oBad"}),json!({"host":"ssh.runpod.io","port":23,"username":"abc"})]{let p=parse_pod(&json!({"id":"abc","cost":0.59,"ssh":{"proxy":proxy}})).unwrap();assert!(p.gateway.is_none());}}
  #[test]fn direct(){let p=parse_pod(&json!({"id":"abc","ssh":{"direct":{"host":"192.0.2.1","port":22022}},"status":"RUNNING","cost":0.59})).unwrap();assert_eq!(p.port,Some(22022));assert_eq!(p.status,"RUNNING");}
  #[test]fn tcp_fallback(){let p=parse_pod(&json!({"id":"abc","cost":0.35,"runtime":{"ports":[{"private":22,"public":2022,"ip":"192.0.2.2","type":"tcp"}]}})).unwrap();assert_eq!(p.port,Some(2022));}
  #[test]fn missing_mapping(){assert!(parse_pod(&json!({"id":"abc","cost":0.0})).unwrap().port.is_none());}

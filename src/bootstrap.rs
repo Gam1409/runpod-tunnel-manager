@@ -40,7 +40,13 @@ echo 'RUNPOD_SSH_SETUP_COMPLETE'
 pub fn validate_login(s:&str)->bool {
  !s.is_empty() && s.len()<=256 && s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_') && !s.starts_with('-')
 }
-pub fn run(login:&str,key_name:&str)->Result<(),String>{
+pub fn run_gateway(client:&crate::api::Client,id:&str,key_name:&str)->Result<(),String>{
+ let p=client.pod(id)?;
+ if p.id!=id||p.status!="RUNNING"{return Err("Pod must already be running".into())}
+ let login=p.gateway.as_deref().ok_or("RunPod did not provide a supported SSH Gateway address")?;
+ run(login,key_name)
+}
+fn run(login:&str,key_name:&str)->Result<(),String>{
  if !validate_login(login){return Err("Enter the gateway username from RunPod Connect (before @ssh.runpod.io).".into())}
  let key=crate::vault::add_to_agent(key_name)?;
  let script=format!("export BOOTSTRAP_PUBLIC_KEY='{key}'\n{SCRIPT}\n");

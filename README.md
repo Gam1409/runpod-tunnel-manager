@@ -17,7 +17,7 @@ Built with Rust and egui. Designed for Windows 10 and 11.
 - Named, editable tunnel profiles, configurable local/remote ports, optional service health probes, JSON import/export.
 - Direct OpenSSH forwarding bound to localhost, fresh address discovery and bounded reconnect attempts.
 - Import OpenSSH private keys (including selection of a matching .pub file), inspect SHA256 fingerprints, and use Windows Credential Manager and the system SSH agent.
-- Prepare a container without sshd through authorized RunPod Exec; gateway fallback is available with prerequisites.
+- Prepare a container without sshd through authorized RunPod Exec; gateway fallback automatically resolves the selected Pod’s proxy username via REST v2 when available.
 - Dark/light themes, Russian/English primary interface, timestamped journal and tray controls.
 - Portable Windows executable and Inno Setup installer through GitHub Actions.
 
