@@ -30,3 +30,6 @@ Compiler warnings are denied for this package via Cargo lints; fixes use explici
 
 ## v0.5.4 Gateway discovery
 Reads ssh.proxy.username, host and port from REST v2. The fallback uses a fresh selected-Pod lookup; only the documented ssh.runpod.io:22 endpoint and a validated username are accepted. API-supplied shell command strings are never executed. Missing proxy metadata disables the fallback. Gateway shell support and trusted host-key enrollment still apply; direct SSH is required for local forwarding.
+
+## v0.5.5
+Compact profile editor with paired labels and fields, narrower picker, combined profile toolbar, and clearer tunnel terminology. Pod start, stop and SSH setup now use blocking egui modal confirmations; cancellation or Escape/backdrop closes without executing an action. Existing paid action rate and lifecycle checks remain. Visual Windows verification pending.
