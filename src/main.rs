@@ -1995,8 +1995,7 @@ impl eframe::App for App {
                                             style::singleline(&mut *self.key)
                                                 .password(true)
                                                 .desired_width(
-                                                    (ui.available_width() - 18.0)
-                                                        .clamp(0.0, 440.0),
+                                                    (ui.available_width() - 18.0).clamp(0.0, 440.0),
                                                 ),
                                         )
                                         .changed()
