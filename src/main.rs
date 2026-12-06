@@ -164,12 +164,12 @@ impl App{
    ui.add_space(12.0);ui.separator();ui.add_space(10.0);
    let mut choice=0;
    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),|ui|{
-    if ui.add_enabled(valid&&self.idle(),style::primary(tr(ru,"Save","Сохранить"))).clicked(){choice=2;}
+    if ui.add_enabled(valid&&self.idle(),style::primary(if self.section==1{tr(ru,"Add tunnel","Добавить туннель")}else{tr(ru,"Save","Сохранить")})).clicked(){choice=2;}
     if ui.button(tr(ru,"Cancel","Отмена")).clicked(){choice=1;}
    });choice
   });
   match modal.inner{
-   2=>{self.settings.profiles[selected].forwards.push(draft);self.settings_dirty=true;self.save();},
+   2=>{self.settings.profiles[selected].forwards.push(draft);self.settings_dirty=true;if self.section==0{self.save();}},
    1=>{},
    _=>{if !modal.should_close(){self.new_tunnel=Some(draft);}}
   }
@@ -279,36 +279,73 @@ impl App{
      });
     });
    });
-   style::full_card(ui,|ui|{
-    style::section(ui,tr(ru,"Tunnels","Туннели"));
-    ui.label(egui::RichText::new(tr(ru,"Local port → container port. Empty health path = TCP check.","Локальный порт → порт контейнера. Пустой путь проверки = TCP.")).weak().size(13.0));
-    let mut remove=None;
-    for(i,f)in p.forwards.iter_mut().enumerate(){ui.push_id(i,|ui|{
-     ui.separator();
-     ui.horizontal_wrapped(|ui|{
-      self.settings_dirty|=ui.checkbox(&mut f.enabled,tr(ru,"Enabled","Включён")).changed();
-      ui.label(egui::RichText::new(format!("{} {}",tr(ru,"Tunnel","Туннель"),i+1)).weak().small());
-      if ui.small_button(tr(ru,"Remove","Удалить")).clicked(){remove=Some(i);}
-     });
-     ui.columns(2,|cols|{
-      cols[0].label(egui::RichText::new(tr(ru,"Service name","Название сервиса")).weak().size(13.0));
-      self.settings_dirty|=cols[0].add(style::singleline(&mut f.name).desired_width((cols[0].available_width()-18.0).max(0.0))).changed();
-      cols[1].label(egui::RichText::new(tr(ru,"Health check path","Путь проверки")).weak().size(13.0));
-      self.settings_dirty|=cols[1].add(style::singleline(&mut f.health_path).hint_text(tr(ru,"TCP if empty","TCP, если пусто")).desired_width((cols[1].available_width()-18.0).max(0.0))).changed();
-     });
-     ui.horizontal_wrapped(|ui|{
-      ui.label(egui::RichText::new(tr(ru,"Local port","Локальный порт")).weak().size(13.0));
-      self.settings_dirty|=ui.add(egui::DragValue::new(&mut f.local).range(1..=65535)).changed();
-      ui.label("→");
-      ui.label(egui::RichText::new(tr(ru,"Remote port","Удалённый порт")).weak().size(13.0));
-      self.settings_dirty|=ui.add(egui::DragValue::new(&mut f.remote).range(1..=65535)).changed();
+  });
+  let selected=self.settings.selected;
+  let p=&mut self.settings.profiles[selected];
+  let total=p.forwards.len();
+  let enabled=p.forwards.iter().filter(|f|f.enabled).count();
+  let mut add=false;
+  let mut remove=None;
+  style::full_card(ui,|ui|{
+   let id=ui.make_persistent_id(("profile_tunnels",selected));
+   let state=egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(),id,true);
+   let header=state.show_header(ui,|ui|{
+    ui.horizontal_wrapped(|ui|{
+     let toggle=ui.add(egui::Label::new(egui::RichText::new(format!("{} ({total})",tr(ru,"Tunnels","Туннели"))).strong().size(18.0)).sense(egui::Sense::click())).clicked();
+     ui.label(egui::RichText::new(format!("{enabled}/{total} {}",tr(ru,"Enabled","Включено"))).weak().small());
+     if ui.add_enabled(idle&&total<64,egui::Button::new(tr(ru,"+ Add tunnel","+ Добавить туннель"))).clicked(){add=true;}
+     toggle
+    }).inner
+   });
+   let (_arrow,heading,_body)=header.body_unindented(|ui|{
+    ui.add_space(5.0);
+    if p.forwards.is_empty(){ui.label(tr(ru,"No active tunnels","Нет активных туннелей"));}
+    for(i,f)in p.forwards.iter_mut().enumerate(){ui.push_id((selected,i),|ui|{
+     ui.add_space(4.0);
+     egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(8).inner_margin(egui::Margin::same(10)).show(ui,|ui|{
+      let name=if f.name.trim().is_empty(){tr(ru,"Service","Сервис")}else{f.name.as_str()};
+      let status=if f.enabled{tr(ru,"Enabled","Включён")}else{tr(ru,"Disabled","Выключен")};
+      let title=format!("{name}  ·  {} → {}  ·  {status}",f.local,f.remote);
+      egui::CollapsingHeader::new(egui::RichText::new(title).size(15.0).strong())
+       .id_salt("tunnel_details").default_open(false).show(ui,|ui|{
+        ui.add_space(7.0);
+        ui.add_enabled_ui(idle,|ui|{
+         self.settings_dirty|=ui.checkbox(&mut f.enabled,tr(ru,"Enabled","Включён")).changed();
+         ui.add_space(4.0);
+         ui.columns(2,|cols|{
+          cols[0].label(egui::RichText::new(tr(ru,"Service name","Название сервиса")).weak().size(13.0));
+          self.settings_dirty|=cols[0].add(style::singleline(&mut f.name).desired_width((cols[0].available_width()-22.0).max(0.0))).changed();
+          cols[1].label(egui::RichText::new(tr(ru,"Health check path","Путь проверки")).weak().size(13.0));
+          self.settings_dirty|=cols[1].add(style::singleline(&mut f.health_path).hint_text(tr(ru,"TCP if empty","TCP, если пусто")).desired_width((cols[1].available_width()-22.0).max(0.0))).changed();
+         });
+         ui.add_space(4.0);
+         ui.horizontal_wrapped(|ui|{
+          ui.label(tr(ru,"Local port","Локальный порт"));
+          self.settings_dirty|=ui.add(egui::DragValue::new(&mut f.local).range(1..=65535)).changed();
+          ui.label("→");
+          ui.label(tr(ru,"Remote port","Удалённый порт"));
+          self.settings_dirty|=ui.add(egui::DragValue::new(&mut f.remote).range(1..=65535)).changed();
+         });
+         ui.add_space(6.0);
+         if ui.small_button(tr(ru,"Remove","Удалить")).clicked(){remove=Some(i);}
+        });
+       });
      });
     });}
-    if let Some(i)=remove{p.forwards.remove(i);self.settings_dirty=true;}
-    if ui.button(tr(ru,"+ Add tunnel","+ Добавить туннель")).clicked(){let free=(18000_u16..=65535).find(|port|!p.forwards.iter().any(|f|f.local==*port)).unwrap_or(18000);p.forwards.push(Forward::new(tr(ru,"Service","Сервис"),free,8000,""));self.settings_dirty=true;}
-    if let Err(e)=p.validate(){ui.colored_label(style::AMBER,e);}
    });
+   if heading.inner{
+    let mut state=egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(),id,true);
+    state.toggle(ui);
+    state.store(ui.ctx());
+   }
   });
+  if let Some(i)=remove{p.forwards.remove(i);self.settings_dirty=true;}
+  if let Err(e)=p.validate(){ui.colored_label(style::AMBER,e);}
+  if add{
+   let free=(18000_u16..=65535).find(|port|!p.forwards.iter().any(|f|f.local==*port)).unwrap_or(18000);
+   self.new_tunnel=Some(Forward::new("",free,8000,""));
+  }
+
   egui::CollapsingHeader::new(tr(ru,"JSON import and export","Импорт и экспорт JSON")).show(ui,|ui|{
    if ui.button(tr(ru,"Export and copy","Экспортировать и копировать")).clicked(){match profile::export_profile(&self.settings.profiles[self.settings.selected]){Ok(s)=>{self.profile_json=s.clone();ui.ctx().copy_text(s);},Err(e)=>self.note(e)}}
    ui.add(style::multiline(&mut self.profile_json).desired_rows(5).desired_width((ui.available_width()-18.0).max(0.0)).hint_text("JSON"));

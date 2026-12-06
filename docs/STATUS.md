@@ -45,3 +45,6 @@ Explicit 24-point modal frame padding (instead of the default compact popup), 12
 
 ## v0.5.9 dashboard refinements
 Collapsed-by-default dashboard tunnel section with status count and Add Tunnel action. A modal validates name, ports and health path before saving into the current profile; edits blocked during active connection. Metric cards stack at narrower widths. Text input padding standardized to 8 horizontal / 5 vertical egui points. Windows visual verification pending.
+
+## v0.5.10 profile editor accordion
+The profile tunnel group can be collapsed, and each individual tunnel is collapsed by default with a summary of its name, ports and enabled configuration state (not a live connection status). Add Tunnel stays in the group header and uses the existing validated modal; additions in Profiles are staged until Save, while dashboard additions retain immediate persistence. Editing remains disabled during active connections; inspection stays available. Nine languages and legacy profile data retained. Windows visual verification pending.
