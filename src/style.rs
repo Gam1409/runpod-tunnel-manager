@@ -1,0 +1,35 @@
+use eframe::egui::{self,Color32,Stroke,RichText,Frame,Margin};
+pub const PURPLE:Color32=Color32::from_rgb(125,75,224);
+pub const GREEN:Color32=Color32::from_rgb(65,190,126);
+pub const AMBER:Color32=Color32::from_rgb(230,176,81);
+pub fn icon()->egui::IconData{egui::IconData{rgba:include_bytes!("../assets/cube-64.rgba").to_vec(),width:64,height:64}}
+pub fn fonts(ctx:&egui::Context){
+ #[cfg(windows)] {
+  let win=std::env::var_os("WINDIR").unwrap_or_else(||"C:\\Windows".into());
+  let path=std::path::PathBuf::from(win).join("Fonts").join("segoeui.ttf");
+  if let Ok(bytes)=std::fs::read(path){
+   let mut fonts=egui::FontDefinitions::default();
+   fonts.font_data.insert("segoe".into(),egui::FontData::from_owned(bytes).into());
+   fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0,"segoe".into());
+   ctx.set_fonts(fonts);
+  }
+ }
+}
+pub fn apply(ctx:&egui::Context,dark:bool){
+ let mut s=(*ctx.style()).clone();
+ let mut v=if dark{egui::Visuals::dark()}else{egui::Visuals::light()};
+ let (bg,surface,border,text,subtle)=if dark{(Color32::from_rgb(20,19,30),Color32::from_rgb(31,30,44),Color32::from_rgb(58,54,76),Color32::from_rgb(239,236,250),Color32::from_rgb(42,40,58))}else{(Color32::from_rgb(245,243,250),Color32::WHITE,Color32::from_rgb(216,210,231),Color32::from_rgb(33,28,47),Color32::from_rgb(236,232,245))};
+ v.panel_fill=bg;v.window_fill=surface;v.extreme_bg_color=bg;v.faint_bg_color=subtle;v.override_text_color=Some(text);
+ v.selection.bg_fill=PURPLE;v.selection.stroke=Stroke::new(1.0,Color32::WHITE);
+ for w in [&mut v.widgets.inactive,&mut v.widgets.noninteractive]{w.bg_fill=surface;w.weak_bg_fill=surface;w.bg_stroke=Stroke::new(1.0,border);w.corner_radius=egui::CornerRadius::same(7);w.fg_stroke=Stroke::new(1.0,text);}
+ v.widgets.hovered.bg_fill=subtle;v.widgets.hovered.weak_bg_fill=subtle;v.widgets.hovered.bg_stroke=Stroke::new(1.0,PURPLE);v.widgets.hovered.corner_radius=egui::CornerRadius::same(7);
+ v.widgets.active.bg_fill=PURPLE;v.widgets.active.weak_bg_fill=PURPLE;v.widgets.active.corner_radius=egui::CornerRadius::same(7);v.widgets.active.fg_stroke=Stroke::new(1.0,Color32::WHITE);
+ s.visuals=v;s.spacing.item_spacing=egui::vec2(10.0,10.0);s.spacing.button_padding=egui::vec2(13.0,8.0);s.spacing.interact_size.y=34.0;
+ for (kind,size) in [(egui::TextStyle::Heading,27.0),(egui::TextStyle::Body,15.0),(egui::TextStyle::Button,15.0),(egui::TextStyle::Small,12.0),(egui::TextStyle::Monospace,14.0)]{let family=if kind==egui::TextStyle::Monospace{egui::FontFamily::Monospace}else{egui::FontFamily::Proportional};s.text_styles.insert(kind,egui::FontId::new(size,family));}
+ ctx.set_style(s);
+}
+pub fn card(ui:&egui::Ui)->Frame{Frame::new().fill(ui.visuals().window_fill()).stroke(Stroke::new(1.0,ui.visuals().widgets.inactive.bg_stroke.color)).corner_radius(10).inner_margin(Margin::same(16))}
+pub fn title(ui:&mut egui::Ui,title:&str,subtitle:&str){ui.heading(title);ui.label(RichText::new(subtitle).weak().size(14.0));ui.add_space(8.0);}
+pub fn metric(ui:&mut egui::Ui,label:&str,value:&str,detail:&str){card(ui).show(ui,|ui|{ui.set_min_width((ui.available_width()-2.0).max(0.0));ui.label(RichText::new(label).weak().size(13.0));ui.label(RichText::new(value).size(27.0).strong());ui.label(RichText::new(detail).weak().size(12.0));});}
+pub fn primary(text:&str)->egui::Button<'_>{egui::Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(PURPLE).min_size(egui::vec2(135.0,38.0))}
+pub fn cube(ui:&mut egui::Ui,size:f32){let (r,_)=ui.allocate_exact_size(egui::vec2(size,size),egui::Sense::hover());let p=|x:f32,y:f32|r.min+egui::vec2(x*size/64.0,y*size/64.0);for (points,color) in [(vec![p(32.,3.),p(59.,18.),p(32.,33.),p(5.,18.)],Color32::from_rgb(184,143,255)),(vec![p(5.,18.),p(32.,33.),p(32.,61.),p(5.,46.)],Color32::from_rgb(119,65,215)),(vec![p(32.,33.),p(59.,18.),p(59.,46.),p(32.,61.)],Color32::from_rgb(148,85,242)),(vec![p(32.,10.),p(46.,18.),p(32.,26.),p(18.,18.)],Color32::from_rgb(33,25,55))]{ui.painter().add(egui::Shape::convex_polygon(points,color,Stroke::NONE));}}

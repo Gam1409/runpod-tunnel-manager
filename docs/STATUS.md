@@ -12,3 +12,6 @@ CI must pass for this commit. Windows tray, agent identity selection, job object
 
 ## Local contract tests
 CI now tests REST v2 pagination, balance, stop request body, Exec timeout and permission errors against a loopback mock HTTP server. No account credentials or GPU required. Dashboard refreshes running Pod costs while connected, and allows explicit stop during a tunnel session. These tests are not a replacement for a real RunPod/Windows interactive smoke test.
+
+## v0.5 UI refresh
+Native egui theme, larger typography, Windows Segoe UI fallback, purple cube brand assets (SVG, multiresolution ICO and RGBA), window/taskbar/tray/setup integration, dashboard metric cards, Pod/profile pickers, tunnel table, first-run API-key onboarding. Windows visual smoke test still pending. No new paid actions.
