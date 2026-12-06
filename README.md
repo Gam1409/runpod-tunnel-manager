@@ -4,3 +4,5 @@ Named configurable tunnel profiles, credential vault, SSH agent, direct SSH with
 Build: `cargo build --release`. See [setup and limitations](docs/STATUS.md).
 
 Version 0.5: refreshed purple-cube visual identity, readable dashboard, onboarding, status table and matching application/tray/setup icons.
+
+0.5.1: fixed page headings and independent scroll positions, compact dashboard, split-view profile library/editor, timestamped searchable journal, improved localization. Existing purple cube identity retained.

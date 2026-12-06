@@ -15,3 +15,6 @@ CI now tests REST v2 pagination, balance, stop request body, Exec timeout and pe
 
 ## v0.5 UI refresh
 Native egui theme, larger typography, Windows Segoe UI fallback, purple cube brand assets (SVG, multiresolution ICO and RGBA), window/taskbar/tray/setup integration, dashboard metric cards, Pod/profile pickers, tunnel table, first-run API-key onboarding. Windows visual smoke test still pending. No new paid actions.
+
+## v0.5.1 UI polish
+User screenshot feedback: headings previously scrolled away; profile list occupied full width and pushed editor down; journal lacked timestamps and filters. Page headings now stay above independent scroll areas; profiles have a compact library and editor; journal has timestamps, severity (heuristic for legacy messages), search and copy; dashboard uses smaller cards and collapsible SSH tools. Purple cube assets unchanged. No cloud actions added. Visual verification on Windows is pending.

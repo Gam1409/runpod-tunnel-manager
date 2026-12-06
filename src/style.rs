@@ -24,12 +24,21 @@ pub fn apply(ctx:&egui::Context,dark:bool){
  for w in [&mut v.widgets.inactive,&mut v.widgets.noninteractive]{w.bg_fill=surface;w.weak_bg_fill=surface;w.bg_stroke=Stroke::new(1.0,border);w.corner_radius=egui::CornerRadius::same(7);w.fg_stroke=Stroke::new(1.0,text);}
  v.widgets.hovered.bg_fill=subtle;v.widgets.hovered.weak_bg_fill=subtle;v.widgets.hovered.bg_stroke=Stroke::new(1.0,PURPLE);v.widgets.hovered.corner_radius=egui::CornerRadius::same(7);
  v.widgets.active.bg_fill=PURPLE;v.widgets.active.weak_bg_fill=PURPLE;v.widgets.active.corner_radius=egui::CornerRadius::same(7);v.widgets.active.fg_stroke=Stroke::new(1.0,Color32::WHITE);
- s.visuals=v;s.spacing.item_spacing=egui::vec2(10.0,10.0);s.spacing.button_padding=egui::vec2(13.0,8.0);s.spacing.interact_size.y=34.0;
+ s.visuals=v;s.spacing.item_spacing=egui::vec2(9.0,7.0);s.spacing.button_padding=egui::vec2(12.0,6.0);s.spacing.interact_size.y=32.0;
  for (kind,size) in [(egui::TextStyle::Heading,27.0),(egui::TextStyle::Body,15.0),(egui::TextStyle::Button,15.0),(egui::TextStyle::Small,12.0),(egui::TextStyle::Monospace,14.0)]{let family=if kind==egui::TextStyle::Monospace{egui::FontFamily::Monospace}else{egui::FontFamily::Proportional};s.text_styles.insert(kind,egui::FontId::new(size,family));}
  ctx.set_style(s);
 }
-pub fn card(ui:&egui::Ui)->Frame{Frame::new().fill(ui.visuals().window_fill()).stroke(Stroke::new(1.0,ui.visuals().widgets.inactive.bg_stroke.color)).corner_radius(10).inner_margin(Margin::same(16))}
-pub fn title(ui:&mut egui::Ui,title:&str,subtitle:&str){ui.heading(title);ui.label(RichText::new(subtitle).weak().size(14.0));ui.add_space(8.0);}
-pub fn metric(ui:&mut egui::Ui,label:&str,value:&str,detail:&str){card(ui).show(ui,|ui|{ui.set_min_width((ui.available_width()-2.0).max(0.0));ui.label(RichText::new(label).weak().size(13.0));ui.label(RichText::new(value).size(27.0).strong());ui.label(RichText::new(detail).weak().size(12.0));});}
+pub fn card(ui:&egui::Ui)->Frame{Frame::new().fill(ui.visuals().window_fill()).stroke(Stroke::new(1.0,ui.visuals().widgets.inactive.bg_stroke.color)).corner_radius(10).inner_margin(Margin::same(12))}
+pub fn title(ui:&mut egui::Ui,title:&str,subtitle:&str){ui.label(RichText::new(title).size(27.0).strong());ui.label(RichText::new(subtitle).weak().size(14.0));ui.add_space(5.0);}
+pub fn metric(ui:&mut egui::Ui,label:&str,value:&str,detail:&str){full_card(ui,|ui|{ui.label(RichText::new(label).weak().size(13.0));ui.label(RichText::new(value).size(25.0).strong());ui.label(RichText::new(detail).weak().size(12.0));});}
 pub fn primary(text:&str)->egui::Button<'_>{egui::Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(PURPLE).min_size(egui::vec2(135.0,38.0))}
 pub fn cube(ui:&mut egui::Ui,size:f32){let (r,_)=ui.allocate_exact_size(egui::vec2(size,size),egui::Sense::hover());let p=|x:f32,y:f32|r.min+egui::vec2(x*size/64.0,y*size/64.0);for (points,color) in [(vec![p(32.,3.),p(59.,18.),p(32.,33.),p(5.,18.)],Color32::from_rgb(184,143,255)),(vec![p(5.,18.),p(32.,33.),p(32.,61.),p(5.,46.)],Color32::from_rgb(119,65,215)),(vec![p(32.,33.),p(59.,18.),p(59.,46.),p(32.,61.)],Color32::from_rgb(148,85,242)),(vec![p(32.,10.),p(46.,18.),p(32.,26.),p(18.,18.)],Color32::from_rgb(33,25,55))]{ui.painter().add(egui::Shape::convex_polygon(points,color,Stroke::NONE));}}
+
+pub fn full_card<R>(ui:&mut egui::Ui,add:impl FnOnce(&mut egui::Ui)->R)->R{
+ let width=(ui.available_width()-26.0).max(0.0);
+ card(ui).show(ui,|ui|{ui.set_min_width(width);add(ui)}).inner
+}
+pub fn danger(text:&str)->egui::Button<'_>{
+ egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(Color32::from_rgb(151,57,74))
+}
+pub fn section(ui:&mut egui::Ui,text:&str){ui.label(RichText::new(text).strong().size(18.0));}
