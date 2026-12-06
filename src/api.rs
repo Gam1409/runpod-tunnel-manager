@@ -3,7 +3,8 @@ use serde_json::{Value,json};
 use std::time::Duration;
 const BASE:&str="https://api.runpod.io/v2";
 #[derive(Clone,Debug)]
-pub struct Pod {pub id:String,pub name:String,pub status:String,pub cost:f64,pub host:Option<String>,pub port:Option<u16>}
+pub struct Pod {pub id:String,pub name:String,pub status:String,pub cost:f64,pub host:Option<String>,pub port:Option<u16>,pub actions:Vec<String>}
+impl Pod {pub fn can_start(&self)->bool{self.status=="EXITED"&&self.actions.iter().any(|a|a=="start")}}
 pub struct Client {http:Http,key:zeroize::Zeroizing<String>,base:String}
 impl Client {
  pub fn new(key:&str)->Result<Self,String>{
@@ -38,6 +39,19 @@ impl Client {
   if v["billingMode"]!="PREPAID"{return Err("Account is not prepaid; remaining rental time is unavailable".into())}
   v["balanceAmount"].as_f64().filter(|x|x.is_finite()).ok_or("Balance not reported".into())
  }
+ /// Start only a previously stopped Pod, after a fresh lifecycle and price check.
+ pub fn start(&self,id:&str,approved_rate:f64)->Result<Pod,String>{
+  if !valid_id(id)||!approved_rate.is_finite()||approved_rate<0.0{return Err("Invalid start request".into())}
+  let p=self.pod(id)?;
+  if p.id!=id||!p.can_start(){return Err("Pod is no longer eligible to start. Refresh its status.".into())}
+  if p.cost>approved_rate+0.000001{return Err("Pod compute rate increased. Refresh and confirm the new price.".into())}
+  let r=self.http.post(format!("{}/pods/{id}/action",self.base)).bearer_auth(&*self.key).json(&json!({"action":"start"})).send().map_err(|_|"Start request failed; actual state may have changed. Refresh before retrying.")?;
+  if !r.status().is_success(){return Err(format!("Start HTTP {} (409 may indicate capacity, usage limits or invalid state)",r.status()))}
+  let v:Value=r.json().map_err(|_|"Start response invalid; refresh actual Pod status")?;
+  let updated=parse_pod(&v)?;
+  if updated.id!=id{return Err("Unexpected start response; refresh actual Pod status".into())}
+  Ok(updated)
+ }
  pub fn stop(&self,id:&str)->Result<(),String>{
   if !valid_id(id){return Err("Invalid Pod ID".into())}
   let r=self.http.post(format!("{}/pods/{id}/action",self.base)).bearer_auth(&*self.key).json(&json!({"action":"stop"})).send().map_err(|_|"Stop request failed; check actual Pod status")?;
@@ -59,7 +73,7 @@ fn parse_pod(v:&Value)->Result<Pod,String>{
  let host=direct["host"].as_str().or_else(||tcp.and_then(|p|p["ip"].as_str())).map(str::to_owned);
  let port=direct["port"].as_u64().or_else(||tcp.and_then(|p|p["public"].as_u64())).and_then(|p|u16::try_from(p).ok()).filter(|p|*p>0);
  let cost=v["cost"].as_f64().filter(|x|x.is_finite()&&*x>=0.0).ok_or("Missing hourly compute rate")?;
- Ok(Pod{id,name:v["name"].as_str().unwrap_or("Unnamed").into(),status:v["status"].as_str().unwrap_or("UNKNOWN").into(),cost,host,port})
+ Ok(Pod{id,name:v["name"].as_str().unwrap_or("Unnamed").into(),status:v["status"].as_str().unwrap_or("UNKNOWN").into(),cost,host,port,actions:v["actions"].as_array().map(|items|items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()})
 }
 #[cfg(test)]
 mod tests{
@@ -89,6 +103,7 @@ mod contract_tests{
     }}
     let got=String::from_utf8_lossy(&buf);assert!(got.starts_with(request),"{got}");assert!(got.to_ascii_lowercase().contains("authorization: bearer mock-token"));
     if request.starts_with("POST /pods/a/action"){assert!(got.contains("\"action\":\"stop\""));}
+    if request.starts_with("POST /pods/b/action"){assert!(got.contains("\"action\":\"start\""));}
     if request.starts_with("POST /pods/a/exec"){assert!(got.contains("\"timeoutSeconds\":25"));}
     write!(s,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len()).unwrap();
    }
@@ -108,4 +123,24 @@ mod contract_tests{
   let r=c.exec("a",&["true"],None).unwrap();assert_eq!(r["timedOut"],true);assert!(r["exitCode"].is_null());h.join().unwrap();
  }
  #[test]fn permission_denied(){let(c,h)=mock(vec![("GET /billing/balance ","403 Forbidden","{}")]);assert!(c.balance().unwrap_err().contains("403"));h.join().unwrap();}
+ #[test]fn start_existing_exited_pod(){
+  let(c,h)=mock(vec![
+   ("GET /pods/b ","200 OK",r#"{"id":"b","status":"EXITED","cost":0.59,"actions":["start","terminate"]}"#),
+   ("POST /pods/b/action ","200 OK",r#"{"id":"b","status":"STARTING","cost":0.59,"actions":["stop","terminate"]}"#)
+  ]);
+  assert_eq!(c.start("b",0.59).unwrap().status,"STARTING");h.join().unwrap();
+ }
+ #[test]fn start_rejects_price_increase(){
+  let(c,h)=mock(vec![("GET /pods/b ","200 OK",r#"{"id":"b","status":"EXITED","cost":0.69,"actions":["start"]}"#)]);
+  assert!(c.start("b",0.59).unwrap_err().contains("rate increased"));h.join().unwrap();
+ }
+ #[test]fn start_rejects_invalid_state(){
+  let(c,h)=mock(vec![("GET /pods/b ","200 OK",r#"{"id":"b","status":"RUNNING","cost":0.59,"actions":["stop"]}"#)]);
+  assert!(c.start("b",0.59).unwrap_err().contains("eligible"));h.join().unwrap();
+ }
+ #[test]fn start_conflict(){
+  let(c,h)=mock(vec![("GET /pods/b ","200 OK",r#"{"id":"b","status":"EXITED","cost":0.59,"actions":["start"]}"#),("POST /pods/b/action ","409 Conflict","{}")]);
+  assert!(c.start("b",0.59).unwrap_err().contains("409"));h.join().unwrap();
+ }
+
 }

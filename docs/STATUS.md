@@ -18,3 +18,6 @@ Native egui theme, larger typography, Windows Segoe UI fallback, purple cube bra
 
 ## v0.5.1 UI polish
 User screenshot feedback: headings previously scrolled away; profile list occupied full width and pushed editor down; journal lacked timestamps and filters. Page headings now stay above independent scroll areas; profiles have a compact library and editor; journal has timestamps, severity (heuristic for legacy messages), search and copy; dashboard uses smaller cards and collapsible SSH tools. Purple cube assets unchanged. No cloud actions added. Visual verification on Windows is pending.
+
+## v0.5.2 start existing Pod
+Uses documented POST /v2/pods/{id}/action with action=start and the API's actions/status fields. User confirms last known compute tariff; a fresh Pod lookup rejects rate increases or invalid status before the request. RunPod determines admission and final charges. The returned state is displayed; no automatic start on reconnect, no repeated paid action. Local mock tests cover accepted start, invalid lifecycle, price increase and 409 conflict. Live paid start is not tested.

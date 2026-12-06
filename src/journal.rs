@@ -13,6 +13,7 @@ pub fn classify(s:&str)->Level{
  else{Level::Info}
 }
 pub fn localized(s:&str,ru:bool)->&str{if !ru{return s}match s{
+ "Sending paid start request..."=>"Отправка запроса платного запуска…",
  "Pod list refreshed."=>"Список Pods обновлён.",
  "Ready. Refresh Pods to begin."=>"Готово. Обновите список Pods.",
  "Settings saved."=>"Настройки сохранены.",
@@ -24,6 +25,11 @@ pub fn localized(s:&str,ru:bool)->&str{if !ru{return s}match s{
  "Cannot save API credential."=>"Не удалось сохранить API-ключ.",
  "Stop request accepted. Verify refreshed status."=>"Запрос остановки принят. Проверьте статус Pod.",
  "Bootstrap complete. Verify direct host key before connecting."=>"Настройка SSH завершена. Проверьте ключ хоста перед подключением.",
+ "Start request accepted. Pod status: STARTING"=>"Запрос запуска принят. Pod запускается.",
+ "Start request accepted. Pod status: PROVISIONING"=>"Запрос запуска принят. Выделяются ресурсы.",
+ "Start request accepted. Pod status: RUNNING"=>"Запрос запуска принят. Pod запущен.",
+ "Pod is no longer eligible to start. Refresh its status."=>"Запуск сейчас недоступен. Обновите статус Pod.",
+ "Pod compute rate increased. Refresh and confirm the new price."=>"Тариф увеличился. Обновите данные и подтвердите новую цену.",
  "Key name already exists."=>"Ключ с таким именем уже существует.",
  _=>s}}
 #[cfg(test)]mod tests{use super::*;#[test]fn severity(){assert_eq!(classify("SSH failed"),Level::Error);assert_eq!(classify("Retry limit reached"),Level::Warning);assert_eq!(classify("Pod list refreshed."),Level::Info);}#[test]fn translation(){assert_eq!(localized("Pod list refreshed.",true),"Список Pods обновлён.");assert_eq!(localized("unknown detail",true),"unknown detail");}}
