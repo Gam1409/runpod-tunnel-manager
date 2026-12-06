@@ -75,3 +75,14 @@ mod tests{
  use super::*;
  #[test]fn login_validation(){assert!(validate_login("pod-abc_123"));assert!(!validate_login("-oProxyCommand"));assert!(!validate_login("a@b"));assert!(!validate_login("a;id"));}
 }
+
+pub fn run_exec(client:&crate::api::Client,id:&str,key_name:&str)->Result<(),String>{
+ let public=crate::vault::public(key_name)?;
+ let p=client.pod(id)?;
+ if p.status!="RUNNING"{return Err("Pod must already be running".into())}
+ if p.port.is_none(){return Err("Expose TCP port 22 in RunPod first; modifying mapping may restart the container".into())}
+ let v=client.exec(id,&["sh","-c",SCRIPT],Some(serde_json::json!({"BOOTSTRAP_PUBLIC_KEY":public})))?;
+ if v["timedOut"].as_bool()==Some(true){return Err("Bootstrap may still be running remotely. Inspect the Pod and try Connect once SSH is ready; do not repeat installation blindly.".into())}
+ if v["exitCode"].as_i64()!=Some(0)||!v["stdout"].as_str().unwrap_or("").contains("RUNPOD_SSH_SETUP_COMPLETE"){return Err(format!("SSH bootstrap failed (exit {:?}); inspect Pod logs or use gateway fallback",v["exitCode"]))}
+ Ok(())
+}

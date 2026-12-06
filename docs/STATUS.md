@@ -10,3 +10,6 @@ Profile editing, cloning, deletion, JSON persistence, named forwards, configurab
 
 ## Limitations
 REST v1 balance endpoint is provisional and may return unavailable; the UI never invents a balance. API contract and gateway bootstrap need a real account test. TCP probe checks local forwarding socket only, not remote application readiness; HTTP probes are stronger. SSH agent can contain other keys; this build does not enforce exclusive use of the chosen key. Settings save is explicit, not atomic. No tray, installer, import/export UI, automatic host-key enrollment, remote Exec fallback, crash-safe Windows job object, or idle auto-stop yet. No production-ready claim. Windows CI must pass before use.
+
+## REST v2 migration
+RunPod retired REST v1 in November 2026. Migrated to https://api.runpod.io/v2 with paginated Pod listing, direct Pod detail, billing balance, Pod action and authenticated Exec bootstrap. Exec can time out while the remote install continues; do not retry blindly. Existing direct host-key verification and explicit gateway fallback remain. No paid Pod is started automatically. API contract: https://docs.runpod.io/api-reference-v2/overview and https://docs.runpod.io/api-reference-v2/pods/run-a-command-in-a-pod . Real account test pending.
