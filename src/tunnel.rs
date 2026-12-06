@@ -1,8 +1,8 @@
 use crate::{api::Pod,profile::{Profile,Forward}};
 use std::{net::{TcpListener,IpAddr},process::{Child,Command,Stdio},time::Duration,io::BufRead,sync::{Arc,Mutex}};
-pub struct Tunnel {child:Child,diagnostics:Arc<Mutex<Vec<String>>>}
+pub struct Tunnel {child:Child,diagnostics:Arc<Mutex<Vec<String>>>,_public:Option<tempfile::NamedTempFile>,#[cfg(windows)] _job:crate::job::Job}
 impl Tunnel {
- pub fn open(p:&Pod,profile:&Profile)->Result<Self,String>{
+ pub fn open(p:&Pod,profile:&Profile,public:Option<&str>)->Result<Self,String>{
     profile.validate()?;
     if p.status!="RUNNING"{return Err("Pod is not running. Start it explicitly in RunPod.".into())}
     let host=p.host.as_deref().ok_or("No public SSH IP; configure TCP port 22.")?;
@@ -12,14 +12,15 @@ impl Tunnel {
     let mut c=Command::new("ssh");
     c.args(["-N","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ExitOnForwardFailure=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=20","-o","ServerAliveCountMax=3","-o","ForwardAgent=no","-p",&port.to_string()]);
     for f in profile.forwards.iter().filter(|f|f.enabled){c.args(["-L",&format!("127.0.0.1:{}:127.0.0.1:{}",f.local,f.remote)]);}
-    // Saved keys are loaded by the worker into the system agent before opening SSH.
+    let public_file=if let Some(public)=public{use std::io::Write;let mut f=tempfile::NamedTempFile::new().map_err(|_|"Cannot create public-key selector")?;f.write_all(public.as_bytes()).map_err(|_|"Cannot write public-key selector")?;c.args(["-o","IdentitiesOnly=yes","-i"]).arg(f.path());Some(f)}else{None};
     c.arg(format!("root@{ip}")).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)] {use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}
     drop(listeners);
     let mut child=c.spawn().map_err(|_|"Cannot start OpenSSH; install Windows OpenSSH Client.")?;
+    #[cfg(windows)] let job=match crate::job::Job::attach(&child){Ok(j)=>j,Err(e)=>{let _=child.kill();let _=child.wait();return Err(e)}};
     let diagnostics=Arc::new(Mutex::new(Vec::new()));let d=diagnostics.clone();
     if let Some(stderr)=child.stderr.take(){std::thread::spawn(move||{for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok){if let Ok(mut v)=d.lock(){if v.len()>=30{v.remove(0);}v.push(line.chars().take(500).collect());}}});}
-    Ok(Self{child,diagnostics})
+    Ok(Self{child,diagnostics,_public:public_file,#[cfg(windows)] _job:job})
  }
  pub fn alive(&mut self)->bool{matches!(self.child.try_wait(),Ok(None))}
  pub fn error(&self)->String{self.diagnostics.lock().ok().and_then(|v|v.last().cloned()).unwrap_or("SSH exited; check host key, mapping and authentication.".into())}

@@ -59,6 +59,7 @@ pub fn run(login:&str,key_name:&str)->Result<(),String>{
  .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}
  let mut child=c.spawn().map_err(|_|"Cannot launch gateway SSH")?;
+ #[cfg(windows)] let _job=match crate::job::Job::attach(&child){Ok(j)=>j,Err(e)=>{let _=child.kill();let _=child.wait();return Err(e)}};
  let write_result=child.stdin.take().ok_or("Missing SSH stdin").and_then(|mut s|s.write_all(script.as_bytes()).map_err(|_|"Gateway closed stdin"));
  if write_result.is_err(){let _=child.kill();let _=child.wait();return Err("Could not send bootstrap script".into())}
  let deadline=Instant::now()+Duration::from_secs(180);
