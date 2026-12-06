@@ -49,12 +49,12 @@ fn public_key(path:&str)->Result<String,String>{
  if !matches!(kind,"ssh-ed25519"|"ssh-rsa"|"ecdsa-sha2-nistp256"|"ecdsa-sha2-nistp384"|"ecdsa-sha2-nistp521") || data.len()>16384 || !data.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'+'||b==b'/'||b==b'='){return Err("Unsupported or invalid public key".into())}
  Ok(format!("{kind} {data}"))
 }
-pub fn run(login:&str,identity:&str)->Result<(),String>{
+pub fn run(login:&str,key_name:&str)->Result<(),String>{
  if !validate_login(login){return Err("Enter the gateway username from RunPod Connect (before @ssh.runpod.io).".into())}
- let key=public_key(identity)?;
+ let key=crate::vault::add_to_agent(key_name)?;
  let script=format!("export BOOTSTRAP_PUBLIC_KEY='{key}'\n{SCRIPT}\n");
  let mut c=Command::new("ssh");
- c.args(["-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=15","-o","ServerAliveCountMax=3","-i",identity])
+ c.args(["-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=15","-o","ServerAliveCountMax=3"])
  .arg(format!("{login}@ssh.runpod.io")).arg("sh -s")
  .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}

@@ -17,6 +17,12 @@ impl Client {
         let rows=v.as_array().or_else(||v.get("pods").and_then(Value::as_array)).ok_or("Unknown Pod response format")?;
         rows.iter().map(parse_pod).collect()
     }
+    pub fn balance(&self)->Result<f64,String>{
+        let r=self.http.get(format!("{BASE}/account/balance")).bearer_auth(&*self.key).send().map_err(|_|"Balance API unavailable")?;
+        if !r.status().is_success(){return Err(format!("Balance API HTTP {}; endpoint may not be available",r.status()))}
+        let v:Value=r.json().map_err(|_|"Invalid balance response")?;
+        v["balanceAmount"].as_f64().filter(|x|x.is_finite()).ok_or("Balance not reported".into())
+    }
     pub fn stop(&self,id:&str)->Result<(),String>{
         if !valid_id(id){return Err("Invalid Pod ID".into())}
         let r=self.http.post(format!("{BASE}/pods/{id}/stop")).bearer_auth(&*self.key).send().map_err(|_|"Stop request failed")?;

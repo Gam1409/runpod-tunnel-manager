@@ -1,23 +1,31 @@
-use crate::api::Pod;
-use std::{net::{TcpListener,IpAddr},process::{Child,Command,Stdio},time::Duration};
-pub struct Tunnel {child:Child}
+use crate::{api::Pod,profile::{Profile,Forward}};
+use std::{net::{TcpListener,IpAddr},process::{Child,Command,Stdio},time::Duration,io::BufRead,sync::{Arc,Mutex}};
+pub struct Tunnel {child:Child,diagnostics:Arc<Mutex<Vec<String>>>}
 impl Tunnel {
- pub fn open(p:&Pod,identity:&str)->Result<Self,String>{
+ pub fn open(p:&Pod,profile:&Profile)->Result<Self,String>{
+    profile.validate()?;
     if p.status!="RUNNING"{return Err("Pod is not running. Start it explicitly in RunPod.".into())}
     let host=p.host.as_deref().ok_or("No public SSH IP; configure TCP port 22.")?;
     let ip:IpAddr=host.parse().map_err(|_|"Invalid SSH IP")?;
     let port=p.port.ok_or("No public SSH port; bootstrap/mapping required.")?;
-    for local in [18000,18001]{TcpListener::bind(("127.0.0.1",local)).map_err(|_|format!("Local port {local} is occupied"))?;}
+    let mut listeners=vec![];for f in profile.forwards.iter().filter(|f|f.enabled){listeners.push(TcpListener::bind(("127.0.0.1",f.local)).map_err(|_|format!("Local port {} is occupied",f.local))?);}
     let mut c=Command::new("ssh");
-    c.args(["-N","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ExitOnForwardFailure=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=20","-o","ServerAliveCountMax=3","-L","127.0.0.1:18000:127.0.0.1:8000","-L","127.0.0.1:18001:127.0.0.1:8001","-p",&port.to_string()]);
-    if !identity.trim().is_empty(){c.args(["-i",identity]);}
-    c.arg(format!("root@{ip}")).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.args(["-N","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ExitOnForwardFailure=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=20","-o","ServerAliveCountMax=3","-o","ForwardAgent=no","-p",&port.to_string()]);
+    for f in profile.forwards.iter().filter(|f|f.enabled){c.args(["-L",&format!("127.0.0.1:{}:127.0.0.1:{}",f.local,f.remote)]);}
+    // Saved keys are loaded by the worker into the system agent before opening SSH.
+    c.arg(format!("root@{ip}")).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)] {use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}
-    Ok(Self{child:c.spawn().map_err(|_|"Cannot start OpenSSH; install Windows OpenSSH Client.")?})
+    drop(listeners);
+    let mut child=c.spawn().map_err(|_|"Cannot start OpenSSH; install Windows OpenSSH Client.")?;
+    let diagnostics=Arc::new(Mutex::new(Vec::new()));let d=diagnostics.clone();
+    if let Some(stderr)=child.stderr.take(){std::thread::spawn(move||{for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok){if let Ok(mut v)=d.lock(){if v.len()>=30{v.remove(0);}v.push(line.chars().take(500).collect());}}});}
+    Ok(Self{child,diagnostics})
  }
  pub fn alive(&mut self)->bool{matches!(self.child.try_wait(),Ok(None))}
+ pub fn error(&self)->String{self.diagnostics.lock().ok().and_then(|v|v.last().cloned()).unwrap_or("SSH exited; check host key, mapping and authentication.".into())}
 }
 impl Drop for Tunnel{fn drop(&mut self){let _=self.child.kill();let _=self.child.wait();}}
-pub fn health(port:u16)->bool{
- reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().ok().and_then(|c|c.get(format!("http://127.0.0.1:{port}/health")).send().ok()).map(|r|r.status().is_success()).unwrap_or(false)
+pub fn health(f:&Forward)->bool{
+ if f.health_path.is_empty(){return std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127,0,0,1],f.local)),Duration::from_secs(2)).is_ok()}
+ reqwest::blocking::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build().ok().and_then(|c|c.get(format!("http://127.0.0.1:{}{}",f.local,f.health_path)).send().ok()).map(|r|r.status().is_success()).unwrap_or(false)
 }

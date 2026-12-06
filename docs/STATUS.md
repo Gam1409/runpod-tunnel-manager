@@ -1,11 +1,12 @@
-# MVP scope
-This first implementation uses native egui rather than Tauri/Svelte to reduce setup and dependencies. Windows credential storage, REST v1 Pod discovery, SSH forwarding, bounded retries, health checks and explicit stop are implemented. The API contract must be validated against a live account before release. No GPU is started by the app.
+# v0.3 development status
 
-## First connection
-Install Windows OpenSSH Client. Use the RunPod console to verify the direct SSH host fingerprint and enroll it in your local known_hosts via a normal interactive SSH connection. The app deliberately refuses unknown/changed host keys; it never disables verification. Use an agent or an accessible key; batch mode cannot prompt for passphrases.
+## Setup
+Install Windows OpenSSH Client and enable/start the OpenSSH Authentication Agent service. In Settings enter the RunPod account API key (not the model API key). Refresh Pods in Overview. Import a local OpenSSH private key and matching .pub file in SSH keys, select that saved key in a profile, and save profiles. For encrypted private keys, load them interactively in the system agent instead and choose System SSH agent. Credential Manager has size limits; oversized keys can be used via system agent. The program does not write private keys into profiles or temporary files. Agent-loaded keys remain available to the system agent until removed by the user.
 
-## Pending
-Automatic SSH bootstrap through an authorized exec/gateway channel, fresh mapping discovery on reconnect, balance display, tray, persistent profiles, authenticated embedding test, crash-safe process containment, installer and full integration tests. Current reconnect uses the last refreshed mapping. Stop may erase container data. No automatic stop on app exit. No claim of production readiness.
+Verify the SSH host key through a trusted channel and enroll it in known_hosts before first connection; unknown/changed keys fail closed. For bootstrap, manually copy the exact gateway username from the selected Pod's Connect panel, ensure the trusted gateway supports noninteractive shell commands, and confirm the operation. Existing sshd configuration is preserved. Public TCP port 22 mapping is required for direct tunneling. Timeout does not guarantee remote installation cancellation.
 
-## v0.2 gateway bootstrap
-Explicit confirmation, trusted gateway host key, matching local public key, Debian/Ubuntu apt support, no systemd requirement, bounded local SSH execution. The gateway login must be copied from the selected Pod's Connect panel. This path requires gateway support for noninteractive remote commands; some gateways may only support interactive shells. No direct Exec REST endpoint is assumed. The public TCP port 22 mapping and direct host fingerprint enrollment remain prerequisites. Existing sshd configuration is preserved. A timeout cannot guarantee cancellation of remote package installation. Reconnect refreshes Pod mappings. Live bootstrap is not yet tested.
+## Implemented
+Profile editing, cloning, deletion, JSON persistence, named forwards, configurable ports, optional HTTP probe paths, TCP probes, SSH key vault and agent loading, separate Overview/Profiles/Keys/Journal/Settings navigation, dark/light themes, fresh discovery and bounded retries, explicit stop, account balance request and estimated compute-only runtime, gateway bootstrap. Disconnect is not stop. No automatic GPU creation/start.
+
+## Limitations
+REST v1 balance endpoint is provisional and may return unavailable; the UI never invents a balance. API contract and gateway bootstrap need a real account test. TCP probe checks local forwarding socket only, not remote application readiness; HTTP probes are stronger. SSH agent can contain other keys; this build does not enforce exclusive use of the chosen key. Settings save is explicit, not atomic. No tray, installer, import/export UI, automatic host-key enrollment, remote Exec fallback, crash-safe Windows job object, or idle auto-stop yet. No production-ready claim. Windows CI must pass before use.
