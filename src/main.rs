@@ -129,35 +129,59 @@ impl App{
   let Some(p)=self.pods.iter().find(|p|p.id==self.selected).cloned()else{self.confirm_start=false;self.confirm_stop=false;self.confirm_bootstrap=false;return};
   let start=self.confirm_start;let stop=self.confirm_stop;
   let title=if start{tr(ru,"Start Pod?","Запустить Pod?")}else if stop{tr(ru,"Stop Pod?","Остановить Pod?")}else{tr(ru,"Configure SSH?","Настроить SSH?")};
-  let modal=egui::Modal::new(egui::Id::new("pod_confirmation")).show(ctx,|ui|{
-   ui.set_width(460.0);ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);
-   ui.spacing_mut().item_spacing.y=9.0;
-   ui.label(egui::RichText::new(title).size(23.0).strong());
-   ui.label(egui::RichText::new(&p.name).strong());
-   ui.label(egui::RichText::new(format!("ID: {}",p.id)).weak().small());ui.separator();
-   if start{
-    ui.label(tr(ru,"Hourly compute rate","Стоимость вычислений в час"));
-    ui.label(egui::RichText::new(format!("${:.3}/{}",p.cost,tr(ru,"h","ч"))).size(25.0).strong());
-    if let Some(balance)=self.balance{ui.label(format!("{}: ${balance:.2}",tr(ru,"Last known balance","Последний известный баланс")));}
-    ui.colored_label(style::AMBER,tr(ru,"Compute billing will resume. GPU availability and final charges are determined by RunPod.","Оплата вычислений возобновится. Доступность GPU и окончательные расходы определяет RunPod."));
-    ui.label(tr(ru,"Models on an erased container disk may need to download again.","Модели на очищенном диске могут скачиваться заново."));
-   }else if stop{
-    ui.colored_label(style::AMBER,tr(ru,"Container disk data may be erased. Storage may still incur charges.","Данные диска контейнера могут быть удалены. Хранение данных может продолжать тарифицироваться."));
-   }else{
-    ui.label(tr(ru,"SSH setup installs or configures sshd in the selected container. REST Exec is preferred; Gateway is a manual fallback.","Настройка SSH устанавливает или настраивает sshd в выбранном контейнере. Основной способ: REST Exec; резервный: Gateway."));
-    if let Some(g)=&p.gateway{ui.label(egui::RichText::new(format!("{g}@ssh.runpod.io")).weak().small());}
-   }
-   ui.separator();
-   let allowed=!self.pending&&!self.connecting&&if start{p.can_start()}else{p.status=="RUNNING"};
-   let mut choice=0;
-   ui.horizontal_wrapped(|ui|{
-    if ui.button(tr(ru,"Cancel","Отмена")).clicked(){choice=1;}
-    let button=if start{style::primary(tr(ru,"Start Pod","Запустить Pod"))}else if stop{style::danger(tr(ru,"Stop Pod","Остановить Pod"))}else{style::primary(tr(ru,"Configure SSH","Настроить SSH"))};
-    if ui.add_enabled(allowed,button).clicked(){choice=2;}
-    if !start&&!stop&&ui.add_enabled(allowed&&p.gateway.is_some(),egui::Button::new(tr(ru,"Use Gateway","Через Gateway"))).clicked(){choice=3;}
+  let modal=egui::Modal::new(egui::Id::new("pod_confirmation"))
+   .frame(style::confirmation_frame(ctx))
+   .backdrop_color(egui::Color32::from_black_alpha(155))
+   .show(ctx,|ui|{
+    let width=(ctx.screen_rect().width()-96.0).clamp(240.0,480.0);
+    ui.set_width(width);
+    ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);
+    ui.spacing_mut().item_spacing=egui::vec2(12.0,8.0);
+    ui.spacing_mut().button_padding=egui::vec2(16.0,10.0);
+    ui.label(egui::RichText::new(title).size(24.0).strong());
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new(&p.name).size(16.0).strong());
+    ui.label(egui::RichText::new(format!("ID: {}",p.id)).weak().small());
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(12.0);
+    if start{
+     let metric_width=(ui.available_width()-30.0).max(0.0);
+     egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(8).inner_margin(egui::Margin::same(14)).show(ui,|ui|{
+      ui.set_min_width(metric_width);ui.set_max_width(metric_width);
+      ui.label(egui::RichText::new(tr(ru,"Hourly compute rate","Стоимость вычислений в час")).weak().size(13.0));
+      ui.label(egui::RichText::new(format!("${:.3}/{}",p.cost,tr(ru,"h","ч"))).size(28.0).strong());
+      if let Some(balance)=self.balance{ui.label(egui::RichText::new(format!("{}: ${balance:.2}",tr(ru,"Last known balance","Последний известный баланс"))).size(14.0));}
+     });
+     ui.add_space(10.0);
+     ui.colored_label(style::AMBER,tr(ru,"Compute billing will resume. GPU availability and final charges are determined by RunPod.","Оплата вычислений возобновится. Доступность GPU и окончательные расходы определяет RunPod."));
+     ui.add_space(4.0);
+     ui.label(tr(ru,"Models on an erased container disk may need to download again.","Модели на очищенном диске могут скачиваться заново."));
+    }else if stop{
+     ui.colored_label(style::AMBER,tr(ru,"Container disk data may be erased. Storage may still incur charges.","Данные диска контейнера могут быть удалены. Хранение данных может продолжать тарифицироваться."));
+    }else{
+     ui.label(tr(ru,"SSH setup installs or configures sshd in the selected container. REST Exec is preferred; Gateway is a manual fallback.","Настройка SSH устанавливает или настраивает sshd в выбранном контейнере. Основной способ: REST Exec; резервный: Gateway."));
+     if let Some(g)=&p.gateway{ui.add_space(4.0);ui.label(egui::RichText::new(format!("{g}@ssh.runpod.io")).weak().small());}
+    }
+    let allowed=!self.pending&&!self.connecting&&if start{p.can_start()}else{p.status=="RUNNING"};
+    let mut choice=0;
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(12.0);
+    let cancel=tr(ru,"Cancel","Отмена");
+    let confirm=if start{tr(ru,"Start Pod","Запустить Pod")}else if stop{tr(ru,"Stop Pod","Остановить Pod")}else{tr(ru,"Configure SSH","Настроить SSH")};
+    let button=if stop{style::danger(confirm)}else{style::primary(confirm)};
+    // Keep the optional fallback out of the primary button row, so longer translations fit.
+    if !start&&!stop&&p.gateway.is_some(){
+     if ui.add_enabled(allowed,egui::Button::new(tr(ru,"Use Gateway","Через Gateway"))).clicked(){choice=3;}
+     ui.add_space(6.0);
+    }
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),|ui|{
+     if ui.add_enabled(allowed,button.min_size(egui::vec2(140.0,42.0))).clicked(){choice=2;}
+     if ui.add(egui::Button::new(cancel).min_size(egui::vec2(100.0,42.0))).clicked(){choice=1;}
+    });
+    choice
    });
-   choice
-  });
   let choice=modal.inner;
   if choice==0&&!modal.should_close(){return}
   self.confirm_start=false;self.confirm_stop=false;self.confirm_bootstrap=false;

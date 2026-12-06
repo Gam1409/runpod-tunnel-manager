@@ -39,3 +39,6 @@ The Settings page uses a language dropdown with native names Русский and 
 
 ## v0.5.7 multilingual interface
 150 existing interface keys translated into German, French, Italian, Simplified Chinese, Japanese, Thai and Korean; Russian and English preserved. Dedicated localization module, backward compatible legacy russian boolean, language-specific Windows font fallback. Journal diagnostics still use Russian/English fallback and raw server messages; user-entered names unchanged. Native translation review, Windows glyph coverage and Thai complex-script shaping require visual verification.
+
+## v0.5.8 dialog polish
+Explicit 24-point modal frame padding (instead of the default compact popup), 12-point section separation, dedicated rate card with 14-point padding, right-aligned 42-point action buttons and a stronger backdrop. Gateway fallback has its own row for translated labels. Adds regression test for frame padding. Windows visual verification pending.

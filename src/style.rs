@@ -64,3 +64,18 @@ pub fn admin_button(ui:&mut egui::Ui,enabled:bool,text:&str)->egui::Response{
  ui.painter().add(egui::Shape::convex_polygon(vec![p(0.,0.),p(7.,0.),p(7.,14.),p(2.,10.),p(0.,6.)],Color32::from_rgb(44,118,210),Stroke::NONE));
  ui.painter().add(egui::Shape::convex_polygon(vec![p(7.,0.),p(14.,0.),p(14.,6.),p(12.,10.),p(7.,14.)],Color32::from_rgb(243,193,52),Stroke::NONE));r
 }
+
+pub fn confirmation_frame(ctx:&egui::Context)->Frame{
+ Frame::popup(&ctx.style()).fill(ctx.style().visuals.window_fill())
+  .inner_margin(Margin::same(24)).corner_radius(12)
+  .stroke(Stroke::new(1.0_f32,ctx.style().visuals.widgets.inactive.bg_stroke.color))
+}
+
+#[cfg(test)]
+mod confirmation_tests{
+ use super::*;
+ #[test]fn confirmation_has_padding_on_all_sides(){
+  let ctx=egui::Context::default();let frame=confirmation_frame(&ctx);
+  assert_eq!(frame.inner_margin,Margin::same(24));
+ }
+}
