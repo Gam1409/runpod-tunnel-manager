@@ -51,3 +51,6 @@ The profile tunnel group can be collapsed, and each individual tunnel is collaps
 
 ## v0.5.11 licensing
 Project licensed GPL-3.0-only. Root LICENSE, Cargo SPDX metadata, bilingual README notices, installer license page and installed copy. Release workflow includes a project source snapshot from the build revision with Cargo.lock, license and checksums. Third-party license notices, GPL compatibility and corresponding-source completeness must be reviewed before external binary distribution; repository visibility is unchanged.
+
+## v0.5.12 license gate
+Mandatory pinned-tool license checks and generated notices/SBOM for Windows x64 including build dependencies. The same generated lock is used for audit/tests/build; release includes it. Cargo.lock is not yet committed. Embedded egui default fonts disabled; OS font fallback replaces them, including monospace. No blanket license exceptions; unexpected licensing blocks CI for review. Inno Setup and other non-Cargo resources require manual review. HTTP capacity failure is WARN, other 4xx/5xx errors ERROR; host-key failure stops automatic retries. Strict SSH host verification retained.

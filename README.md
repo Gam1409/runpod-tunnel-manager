@@ -73,3 +73,6 @@ Russian, English, German, French, Italian, Simplified Chinese, Japanese, Thai an
 ## License
 
 RunPod Tunnel Manager is licensed under the GNU General Public License, version 3 only (SPDX: `GPL-3.0-only`). See [LICENSE](LICENSE) for the complete terms. You may use, study, modify and redistribute the program under those terms. When conveying binaries, comply with the applicable corresponding-source requirements of GPLv3. Third-party components retain their respective licenses.
+
+## Release compliance
+The Windows CI runs mandatory cargo-deny license checks, cargo-about notices, and CycloneDX SBOM generation before packaging. The build uses a single generated Cargo.lock and includes it in release assets. Bundled egui default fonts are disabled; the application loads installed OS fonts. Generated reports do not replace manual review of third-party resources and the installer tooling before public distribution.

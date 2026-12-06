@@ -8,11 +8,14 @@ pub struct Entry{pub time:String,pub message:String,pub level:Level}
 impl Entry{pub fn new(message:String,level:Level)->Self{Self{time:chrono::Local::now().format("%H:%M:%S").to_string(),message,level}}}
 pub fn classify(s:&str)->Level{
  let s=s.to_ascii_lowercase();
+ if s.contains("not enough free gpus on the host") {return Level::Warning;}
+ if s.split_whitespace().collect::<Vec<_>>().windows(2).any(|w|w[0]=="http"&&w[1].parse::<u16>().is_ok_and(|code|(400..600).contains(&code))){return Level::Error;}
  if ["failed","error","cannot ","denied","invalid","not found","refused","unauthorized","timed out","occupied","host key verification"].iter().any(|p|s.contains(p)){Level::Error}
  else if ["retry limit","not ready","unavailable","inspect","disconnected"].iter().any(|p|s.contains(p)){Level::Warning}
  else{Level::Info}
 }
 pub fn localized(s:&str,lang:crate::i18n::Language)->&str{if lang!=crate::i18n::Language::Russian{return s}match s{
+ "Host key verification failed. Automatic reconnect paused; verify the host key before reconnecting."=>"Проверка ключа SSH-хоста не пройдена. Автоподключение остановлено; проверьте ключ хоста перед подключением.",
  "Sending paid start request..."=>"Отправка запроса платного запуска…",
  "Pod list refreshed."=>"Список Pods обновлён.",
  "Ready. Refresh Pods to begin."=>"Готово. Обновите список Pods.",
@@ -61,3 +64,5 @@ pub fn localized(s:&str,lang:crate::i18n::Language)->&str{if lang!=crate::i18n::
  "SSH agent start timed out; check the service manually"=>"Время запуска SSH-агента истекло. Проверьте службу вручную.",
  _=>s}}
 #[cfg(test)]mod tests{use super::*;#[test]fn severity(){assert_eq!(classify("SSH failed"),Level::Error);assert_eq!(classify("Retry limit reached"),Level::Warning);assert_eq!(classify("Pod list refreshed."),Level::Info);}#[test]fn translation(){assert_eq!(localized("Pod list refreshed.",crate::i18n::Language::Russian),"Список Pods обновлён.");assert_eq!(localized("unknown detail",crate::i18n::Language::Russian),"unknown detail");}}
+
+#[cfg(test)]mod http_tests{use super::*;#[test]fn http_errors_have_correct_level(){assert_eq!(classify("Start HTTP 400 Bad Request: There are not enough free GPUs on the host machine"),Level::Warning);assert_eq!(classify("Start HTTP 400 Bad Request: Invalid state"),Level::Error);assert_eq!(classify("RunPod API HTTP 403 Forbidden"),Level::Error);}}

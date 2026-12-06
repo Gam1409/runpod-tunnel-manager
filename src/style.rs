@@ -17,16 +17,26 @@ pub fn fonts_for_language(ctx:&egui::Context,language:crate::i18n::Language){
    _=> &["segoeui.ttf"][..]
   };
   // Language-specific CJK faces precede other fallback faces.
-  let candidates=primary.iter().copied().chain(["segoeui.ttf","msyh.ttc","meiryo.ttc","malgun.ttf","leelawui.ttf","tahoma.ttf"]);
+  let candidates=primary.iter().copied().chain(["segoeui.ttf","arial.ttf","tahoma.ttf","consola.ttf","cour.ttf","msyh.ttc","meiryo.ttc","malgun.ttf","leelawui.ttf"]);
   let mut loaded=Vec::new();
   for file in candidates{if loaded.iter().any(|name:&String|name==file){continue}if let Ok(bytes)=std::fs::read(dir.join(file)){
     fonts.font_data.insert(file.to_owned(),egui::FontData::from_owned(bytes).into());loaded.push(file.to_owned());
   }}
   let family=fonts.families.entry(egui::FontFamily::Proportional).or_default();
-  for name in loaded.into_iter().rev(){family.insert(0,name);}
+  for name in loaded.iter().rev(){family.insert(0,name.clone());}
+  let mono=fonts.families.entry(egui::FontFamily::Monospace).or_default();
+  for name in ["consola.ttf","cour.ttf"]{if loaded.iter().any(|f|f==name){mono.push(name.to_owned());}}
+  for name in loaded{if !mono.contains(&name){mono.push(name);}}
   ctx.set_fonts(fonts);
  }
- #[cfg(not(windows))] {let _=(ctx,language);}
+ #[cfg(not(windows))] {
+  let _=language;
+  let mut fonts=egui::FontDefinitions::empty();
+  for (name,path,family) in [("sans","/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",egui::FontFamily::Proportional),("mono","/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",egui::FontFamily::Monospace)]{
+   if let Ok(bytes)=std::fs::read(path){fonts.font_data.insert(name.into(),egui::FontData::from_owned(bytes).into());fonts.families.entry(family).or_default().push(name.into());}
+  }
+  ctx.set_fonts(fonts);
+ }
 }
 pub fn apply(ctx:&egui::Context,dark:bool){
  let mut s=(*ctx.style()).clone();

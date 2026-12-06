@@ -23,10 +23,13 @@ impl Tunnel {
     Ok(Self{child,diagnostics,_public:public_file,#[cfg(windows)] _job:job})
  }
  pub fn alive(&mut self)->bool{matches!(self.child.try_wait(),Ok(None))}
- pub fn error(&self)->String{self.diagnostics.lock().ok().and_then(|v|v.last().cloned()).unwrap_or("SSH exited; check host key, mapping and authentication.".into())}
+ pub fn error(&self)->String{self.diagnostics.lock().ok().and_then(|v|v.iter().find(|line|is_host_key_error(line)).or_else(||v.last()).cloned()).unwrap_or("SSH exited; check host key, mapping and authentication.".into())}
 }
 impl Drop for Tunnel{fn drop(&mut self){let _=self.child.kill();let _=self.child.wait();}}
 pub fn health(f:&Forward)->bool{
  if f.health_path.is_empty(){return std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127,0,0,1],f.local)),Duration::from_secs(2)).is_ok()}
  reqwest::blocking::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build().ok().and_then(|c|c.get(format!("http://127.0.0.1:{}{}",f.local,f.health_path)).send().ok()).map(|r|r.status().is_success()).unwrap_or(false)
 }
+
+pub fn is_host_key_error(message:&str)->bool{let s=message.to_ascii_lowercase();s.contains("host key verification failed")||s.contains("remote host identification has changed")||s.contains("no host key is known")||s.contains("host key for")&&s.contains("has changed")}
+#[cfg(test)]mod tests{use super::*;#[test]fn trust_errors_are_distinct(){assert!(is_host_key_error("Host key verification failed."));assert!(is_host_key_error("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!"));assert!(!is_host_key_error("Connection timed out"));}}

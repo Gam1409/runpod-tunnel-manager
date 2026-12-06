@@ -50,7 +50,7 @@ impl App{
    Event::Operation(r)=>{self.pending=false;match r{Ok(s)=>self.note(s),Err(e)=>self.note(e)}self.refresh();}
   }}
   let error=self.tunnel.as_mut().and_then(|t|if t.alive(){None}else{Some(t.error())});
-  if let Some(e)=error{self.tunnel.take();self.health.clear();self.note(e);self.retry();}
+  if let Some(e)=error{self.tunnel.take();self.health.clear();let trust_error=tunnel::is_host_key_error(&e);self.note(e);if trust_error{self.wanted=false;self.note("Host key verification failed. Automatic reconnect paused; verify the host key before reconnecting.");}else{self.retry();}}
   if self.wanted&&self.tunnel.is_none()&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&Instant::now()>=self.retry{self.connect();}
   if self.tunnel.is_some()&&!self.health_pending&&Instant::now()>=self.health_at{
    self.health_pending=true;self.health_at=Instant::now()+Duration::from_secs(5);
