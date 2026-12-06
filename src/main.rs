@@ -405,7 +405,15 @@ impl eframe::App for App{
      });
      style::full_card(ui,|ui|{
       style::section(ui,tr(ru,"Appearance","Внешний вид"));
-      if ui.checkbox(&mut self.settings.russian,"Русский интерфейс").changed(){self.settings_dirty=true;}
+      ui.label(egui::RichText::new(tr(ru,"Interface language","Язык интерфейса")).weak().size(13.0));
+      let language_width=(ui.available_width()-18.0).clamp(0.0,280.0);
+      egui::ComboBox::from_id_salt("interface_language")
+       .width(language_width)
+       .selected_text(if self.settings.russian{"Русский"}else{"English"})
+       .show_ui(ui,|ui|{
+        if ui.selectable_value(&mut self.settings.russian,true,"Русский").changed(){self.settings_dirty=true;ui.ctx().request_repaint();}
+        if ui.selectable_value(&mut self.settings.russian,false,"English").changed(){self.settings_dirty=true;ui.ctx().request_repaint();}
+       });
       if ui.checkbox(&mut self.settings.dark,tr(ru,"Dark theme","Тёмная тема")).changed(){self.settings_dirty=true;}
       if ui.add(style::primary(tr(ru,"Save settings","Сохранить настройки"))).clicked(){self.save();}
      });

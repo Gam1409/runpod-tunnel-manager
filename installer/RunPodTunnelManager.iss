@@ -1,7 +1,7 @@
 [Setup]
 AppId=RunPodTunnelManager
 AppName=RunPod Tunnel Manager
-AppVersion=0.5.5
+AppVersion=0.5.6
 SetupIconFile=..\assets\cube.ico
 DefaultDirName={localappdata}\Programs\RunPod Tunnel Manager
 DefaultGroupName=RunPod Tunnel Manager

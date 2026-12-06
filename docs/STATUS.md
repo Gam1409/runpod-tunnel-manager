@@ -33,3 +33,6 @@ Reads ssh.proxy.username, host and port from REST v2. The fallback uses a fresh 
 
 ## v0.5.5
 Compact profile editor with paired labels and fields, narrower picker, combined profile toolbar, and clearer tunnel terminology. Pod start, stop and SSH setup now use blocking egui modal confirmations; cancellation or Escape/backdrop closes without executing an action. Existing paid action rate and lifecycle checks remain. Visual Windows verification pending.
+
+## Language selection
+The Settings page uses a language dropdown with native names Русский and English. Existing settings remain compatible; selection updates the UI immediately and is persisted by Save settings.
