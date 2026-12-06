@@ -22,7 +22,7 @@ impl Profile{
 }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings {pub profiles:Vec<Profile>,pub keys:Vec<String>,pub selected:usize,pub dark:bool,pub russian:bool}
+pub struct Settings {pub profiles:Vec<Profile>,pub keys:Vec<String>,pub selected:usize,pub dark:bool,pub russian:bool,pub language:Option<crate::i18n::Language>}
 impl Default for Settings {
  fn default()->Self{
   let p=|name:&str,forwards:Vec<Forward>|Profile{name:name.into(),identity:String::new(),forwards};
@@ -32,11 +32,13 @@ impl Default for Settings {
    p("KoboldCpp",vec![Forward::new("Kobold",15001,5001,"")]),
    p("ComfyUI",vec![Forward::new("ComfyUI",18188,8188,"")]),
    p("Ollama",vec![Forward::new("Ollama",11434,11434,"/api/tags")]),
-   p("JupyterLab",vec![Forward::new("Jupyter",18888,8888,"")])],keys:vec![],selected:0,dark:true,russian:true}
+   p("JupyterLab",vec![Forward::new("Jupyter",18888,8888,"")])],keys:vec![],selected:0,dark:true,russian:true,language:None}
  }
 }
 fn path()->Result<PathBuf,String>{directories::ProjectDirs::from("io","RunPodTunnelManager","RunPodTunnelManager").map(|p|p.config_dir().join("settings.json")).ok_or("Cannot locate configuration directory".into())}
 impl Settings {
+ pub fn language(&self)->crate::i18n::Language{self.language.unwrap_or(if self.russian{crate::i18n::Language::Russian}else{crate::i18n::Language::English})}
+ pub fn set_language(&mut self,language:crate::i18n::Language){self.language=Some(language);self.russian=language==crate::i18n::Language::Russian;}
  pub fn load()->Result<Self,String>{
   let p=path()?;
   match fs::read_to_string(p){Ok(s)=>{let mut v:Self=serde_json::from_str(&s).map_err(|_|"Invalid settings JSON")?;if v.profiles.is_empty(){v.profiles=Self::default().profiles;}v.selected=v.selected.min(v.profiles.len()-1);Ok(v)},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Self::default()),Err(e)=>Err(e.to_string())}
@@ -53,3 +55,5 @@ pub fn import_profile(data:&str)->Result<Profile,String>{
 }
 pub fn export_profile(p:&Profile)->Result<String,String>{let mut p=p.clone();p.identity.clear();serde_json::to_string_pretty(&p).map_err(|e|e.to_string())}
 #[cfg(test)]mod exchange_tests{use super::*;#[test]fn never_export_identity(){let mut p=Settings::default().profiles.remove(0);p.identity="secret-key-name".into();let s=export_profile(&p).unwrap();assert!(!s.contains("secret-key-name"));assert!(import_profile(&s).unwrap().identity.is_empty());}#[test]fn reject_zero(){let mut p=Settings::default().profiles.remove(0);p.forwards[0].local=0;assert!(p.validate().is_err());}}
+
+#[cfg(test)]mod language_tests{use super::*;use crate::i18n::Language;#[test]fn legacy_migration(){let mut s:Settings=serde_json::from_str(r#"{"russian":false}"#).unwrap();assert_eq!(s.language(),Language::English);s.set_language(Language::Korean);let restored:Settings=serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();assert_eq!(restored.language(),Language::Korean);}}

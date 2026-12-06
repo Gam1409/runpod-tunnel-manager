@@ -12,7 +12,7 @@ pub fn classify(s:&str)->Level{
  else if ["retry limit","not ready","unavailable","inspect","disconnected"].iter().any(|p|s.contains(p)){Level::Warning}
  else{Level::Info}
 }
-pub fn localized(s:&str,ru:bool)->&str{if !ru{return s}match s{
+pub fn localized(s:&str,lang:crate::i18n::Language)->&str{if lang!=crate::i18n::Language::Russian{return s}match s{
  "Sending paid start request..."=>"Отправка запроса платного запуска…",
  "Pod list refreshed."=>"Список Pods обновлён.",
  "Ready. Refresh Pods to begin."=>"Готово. Обновите список Pods.",
@@ -60,4 +60,4 @@ pub fn localized(s:&str,ru:bool)->&str{if !ru{return s}match s{
  "SSH agent start failed or UAC was cancelled"=>"Не удалось запустить SSH-агент или запрос UAC отменён.",
  "SSH agent start timed out; check the service manually"=>"Время запуска SSH-агента истекло. Проверьте службу вручную.",
  _=>s}}
-#[cfg(test)]mod tests{use super::*;#[test]fn severity(){assert_eq!(classify("SSH failed"),Level::Error);assert_eq!(classify("Retry limit reached"),Level::Warning);assert_eq!(classify("Pod list refreshed."),Level::Info);}#[test]fn translation(){assert_eq!(localized("Pod list refreshed.",true),"Список Pods обновлён.");assert_eq!(localized("unknown detail",true),"unknown detail");}}
+#[cfg(test)]mod tests{use super::*;#[test]fn severity(){assert_eq!(classify("SSH failed"),Level::Error);assert_eq!(classify("Retry limit reached"),Level::Warning);assert_eq!(classify("Pod list refreshed."),Level::Info);}#[test]fn translation(){assert_eq!(localized("Pod list refreshed.",crate::i18n::Language::Russian),"Список Pods обновлён.");assert_eq!(localized("unknown detail",crate::i18n::Language::Russian),"unknown detail");}}

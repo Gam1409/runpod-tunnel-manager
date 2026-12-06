@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-mod api;mod tunnel;mod bootstrap;mod profile;mod vault;mod job;mod tray;mod style;mod journal;
+mod api;mod tunnel;mod bootstrap;mod profile;mod vault;mod job;mod tray;mod style;mod journal;mod i18n;
+use i18n::{Language,tr};
 use eframe::egui;
 use std::{sync::mpsc::{self,Receiver,Sender},thread,time::{Duration,Instant}};
 use zeroize::Zeroizing;
@@ -43,7 +44,7 @@ impl App{
    Event::Connected(epoch,r)=>{self.connecting=false;if epoch==self.epoch&&self.wanted{match r{Ok(t)=>{self.tunnel=Some(t);self.health_at=Instant::now();self.note("SSH process started. Checking services...");},Err(e)=>{self.note(e);self.retry();}}}},
    Event::Health(epoch,h)=>{self.health_pending=false;if epoch==self.epoch&&self.tunnel.is_some(){if h.iter().all(|(_,ok)|*ok){self.attempt=0;}self.health=h;}},
    Event::Started(r)=>{self.pending=false;match r{Ok(p)=>{let status=p.status.clone();if let Some(row)=self.pods.iter_mut().find(|row|row.id==p.id){*row=p;}else{self.pods.push(p);}self.note(format!("Start request accepted. Pod status: {status}"));},Err(e)=>self.note(e)}self.next_refresh=Instant::now()+Duration::from_secs(3);self.refresh();self.refresh_balance();}
-   Event::ApiCheck(r)=>{self.api_check_pending=false;let ru=self.settings.russian;let(ok,msg)=match r{Ok((count,billing))=>(true,format!("{}: {count}. {}",tr(ru,"Pods accessible","Доступ к Pods подтверждён"),if billing{tr(ru,"Balance available.","Баланс доступен.")}else{tr(ru,"Balance unavailable; check billing permissions.","Баланс недоступен: проверьте права billing:read.")})),Err(e)=>(false,journal::localized(&e,ru).to_owned())};self.api_feedback=Some((ok,msg.clone()));self.note(msg);}
+   Event::ApiCheck(r)=>{self.api_check_pending=false;let ru=self.settings.language();let(ok,msg)=match r{Ok((count,billing))=>(true,format!("{}: {count}. {}",tr(ru,"Pods accessible","Доступ к Pods подтверждён"),if billing{tr(ru,"Balance available.","Баланс доступен.")}else{tr(ru,"Balance unavailable; check billing permissions.","Баланс недоступен: проверьте права billing:read.")})),Err(e)=>(false,journal::localized(&e,ru).to_owned())};self.api_feedback=Some((ok,msg.clone()));self.note(msg);}
    Event::Agent(r)=>{self.agent_pending=false;let (ok,msg)=match r{Ok(true)=>(true,"SSH agent is running and has keys".to_owned()),Ok(false)=>(true,"SSH agent is running, no keys loaded".to_owned()),Err(e)=>(false,e)};self.agent_status=Some((ok,msg.clone()));self.note(msg);}
    Event::KeyTest(r)=>{self.agent_pending=false;let (ok,msg)=match r{Ok(_)=>(true,"Selected key loaded into SSH agent".to_owned()),Err(e)=>(false,e)};self.agent_status=Some((ok,msg.clone()));self.note(msg);}
    Event::Operation(r)=>{self.pending=false;match r{Ok(s)=>self.note(s),Err(e)=>self.note(e)}self.refresh();}
@@ -57,7 +58,7 @@ impl App{
    thread::spawn(move||{let h=forwards.iter().filter(|f|f.enabled).map(|f|(f.name.clone(),tunnel::health(f))).collect();let _=tx.send(Event::Health(epoch,h));});
   }
  }
- fn dashboard(&mut self,ui:&mut egui::Ui){let ru=self.settings.russian;
+ fn dashboard(&mut self,ui:&mut egui::Ui){let ru=self.settings.language();
   
   let total:f64=self.pods.iter().filter(|p|p.status=="RUNNING").map(|p|p.cost).sum::<f64>().max(0.0);
   let balance=self.balance.map(|b|format!("${b:.2}")).unwrap_or_else(||tr(ru,"Not loaded","Нет данных").into());
@@ -123,7 +124,7 @@ impl App{
   });
  }
  fn confirmations(&mut self,ctx:&egui::Context){
-  let ru=self.settings.russian;
+  let ru=self.settings.language();
   if !(self.confirm_start||self.confirm_stop||self.confirm_bootstrap){return}
   let Some(p)=self.pods.iter().find(|p|p.id==self.selected).cloned()else{self.confirm_start=false;self.confirm_stop=false;self.confirm_bootstrap=false;return};
   let start=self.confirm_start;let stop=self.confirm_stop;
@@ -175,7 +176,7 @@ impl App{
   }
  }
  fn profiles(&mut self,ui:&mut egui::Ui){
-  let ru=self.settings.russian;let idle=self.idle();
+  let ru=self.settings.language();let idle=self.idle();
   ui.spacing_mut().item_spacing.y=8.0;
   style::full_card(ui,|ui|{
    ui.spacing_mut().item_spacing.y=6.0;
@@ -240,7 +241,7 @@ impl App{
   });
  }
  fn journal(&mut self,ui:&mut egui::Ui){
-  let ru=self.settings.russian;
+  let ru=self.settings.language();
   ui.horizontal_wrapped(|ui|{
    ui.label(tr(ru,"Filter","Фильтр"));
    ui.add(egui::TextEdit::singleline(&mut self.log_query).desired_width(220.0).hint_text(tr(ru,"Search messages","Поиск по сообщениям")));
@@ -265,7 +266,7 @@ impl App{
   });
  }
  fn keys(&mut self,ui:&mut egui::Ui){
-  let ru=self.settings.russian;let idle=self.idle();
+  let ru=self.settings.language();let idle=self.idle();
   let saved_count=self.settings.keys.len();
   style::full_card(ui,|ui|{
    ui.horizontal_wrapped(|ui|{
@@ -362,7 +363,7 @@ impl App{
 }
 impl eframe::App for App{
  fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
-  self.events();let ru=self.settings.russian;
+  self.events();let ru=self.settings.language();
   #[cfg(windows)] {if !self.tray_attempted{self.tray_attempted=true;match tray::Tray::new(ctx.clone()){Ok(t)=>self.tray=Some(t),Err(e)=>self.note(format!("Tray unavailable: {e}"))}}let actions=self.tray.as_ref().map(|t|t.poll()).unwrap_or_default();for a in actions{match a{tray::Action::Show=>{ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},tray::Action::Disconnect=>self.disconnect(),tray::Action::Quit=>{self.disconnect();ctx.send_viewport_cmd(egui::ViewportCommand::Close);}}}}
   if !self.key.is_empty()&&Instant::now()>=self.next_refresh{self.next_refresh=Instant::now()+Duration::from_secs(if self.pods.iter().any(|p|matches!(p.status.as_str(),"STARTING"|"PROVISIONING")){5}else{60});if !self.pending&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start{self.refresh();}self.refresh_balance();}
   if self.last_theme!=Some(self.settings.dark){style::apply(ctx,self.settings.dark);self.last_theme=Some(self.settings.dark); }
@@ -409,10 +410,10 @@ impl eframe::App for App{
       let language_width=(ui.available_width()-18.0).clamp(0.0,280.0);
       egui::ComboBox::from_id_salt("interface_language")
        .width(language_width)
-       .selected_text(if self.settings.russian{"Русский"}else{"English"})
+       .selected_text(self.settings.language().name())
        .show_ui(ui,|ui|{
-        if ui.selectable_value(&mut self.settings.russian,true,"Русский").changed(){self.settings_dirty=true;ui.ctx().request_repaint();}
-        if ui.selectable_value(&mut self.settings.russian,false,"English").changed(){self.settings_dirty=true;ui.ctx().request_repaint();}
+        let mut selected=self.settings.language();
+        for lang in Language::ALL{if ui.selectable_value(&mut selected,lang,lang.name()).changed(){self.settings.set_language(lang);style::fonts_for_language(ui.ctx(),lang);self.settings_dirty=true;self.key_feedback=None;self.api_feedback=None;ui.ctx().request_repaint();}}
        });
       if ui.checkbox(&mut self.settings.dark,tr(ru,"Dark theme","Тёмная тема")).changed(){self.settings_dirty=true;}
       if ui.add(style::primary(tr(ru,"Save settings","Сохранить настройки"))).clicked(){self.save();}
@@ -424,5 +425,4 @@ impl eframe::App for App{
   ctx.request_repaint_after(Duration::from_millis(250));
  }
 }
-fn tr<'a>(ru:bool,en:&'a str,rus:&'a str)->&'a str{if ru{rus}else{en}}
-fn main()->eframe::Result<()>{eframe::run_native("RunPod Tunnel Manager",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_inner_size([1220.0,860.0]).with_min_inner_size([1000.0,650.0]).with_icon(style::icon()),..Default::default()},Box::new(|cc|{style::fonts(&cc.egui_ctx);Ok(Box::new(App::new()))}))}
+fn main()->eframe::Result<()>{eframe::run_native("RunPod Tunnel Manager",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_inner_size([1220.0,860.0]).with_min_inner_size([1000.0,650.0]).with_icon(style::icon()),..Default::default()},Box::new(|cc|{let app=App::new();style::fonts_for_language(&cc.egui_ctx,app.settings.language());Ok(Box::new(app))}))}

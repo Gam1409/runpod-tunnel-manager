@@ -66,3 +66,6 @@ The executable is under `target/release/runpod-tunnel-manager.exe`. The CI also 
 ## Project status
 
 Development build. Automated compilation and local tests do not replace interactive Windows and live RunPod testing. See [technical status and limitations](docs/STATUS.md) and [RunPod REST API v2 documentation](https://docs.runpod.io/api-reference-v2/overview).
+
+## Interface languages
+Russian, English, German, French, Italian, Simplified Chinese, Japanese, Thai and Korean. Asian scripts use installed Windows fonts; if missing, install the corresponding Windows language fonts. Technical diagnostics may remain in English; Thai text shaping is subject to the egui renderer.

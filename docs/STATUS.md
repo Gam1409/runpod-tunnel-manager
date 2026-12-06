@@ -36,3 +36,6 @@ Compact profile editor with paired labels and fields, narrower picker, combined 
 
 ## Language selection
 The Settings page uses a language dropdown with native names Русский and English. Existing settings remain compatible; selection updates the UI immediately and is persisted by Save settings.
+
+## v0.5.7 multilingual interface
+150 existing interface keys translated into German, French, Italian, Simplified Chinese, Japanese, Thai and Korean; Russian and English preserved. Dedicated localization module, backward compatible legacy russian boolean, language-specific Windows font fallback. Journal diagnostics still use Russian/English fallback and raw server messages; user-entered names unchanged. Native translation review, Windows glyph coverage and Thai complex-script shaping require visual verification.

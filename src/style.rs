@@ -3,17 +3,30 @@ pub const PURPLE:Color32=Color32::from_rgb(125,75,224);
 pub const GREEN:Color32=Color32::from_rgb(65,190,126);
 pub const AMBER:Color32=Color32::from_rgb(230,176,81);
 pub fn icon()->egui::IconData{egui::IconData{rgba:include_bytes!("../assets/cube-64.rgba").to_vec(),width:64,height:64}}
-pub fn fonts(ctx:&egui::Context){
+pub fn fonts_for_language(ctx:&egui::Context,language:crate::i18n::Language){
  #[cfg(windows)] {
+  use crate::i18n::Language;
   let win=std::env::var_os("WINDIR").unwrap_or_else(||"C:\\Windows".into());
-  let path=std::path::PathBuf::from(win).join("Fonts").join("segoeui.ttf");
-  if let Ok(bytes)=std::fs::read(path){
-   let mut fonts=egui::FontDefinitions::default();
-   fonts.font_data.insert("segoe".into(),egui::FontData::from_owned(bytes).into());
-   fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0,"segoe".into());
-   ctx.set_fonts(fonts);
-  }
+  let dir=std::path::PathBuf::from(win).join("Fonts");
+  let mut fonts=egui::FontDefinitions::default();
+  let primary=match language{
+   Language::Chinese=> &["msyh.ttc","simsun.ttc"][..],
+   Language::Japanese=> &["YuGothM.ttc","meiryo.ttc","msgothic.ttc"][..],
+   Language::Korean=> &["malgun.ttf","gulim.ttc"][..],
+   Language::Thai=> &["leelawui.ttf","tahoma.ttf"][..],
+   _=> &["segoeui.ttf"][..]
+  };
+  // Language-specific CJK faces precede other fallback faces.
+  let candidates=primary.iter().copied().chain(["segoeui.ttf","msyh.ttc","meiryo.ttc","malgun.ttf","leelawui.ttf","tahoma.ttf"]);
+  let mut loaded=Vec::new();
+  for file in candidates{if loaded.iter().any(|name:&String|name==file){continue}if let Ok(bytes)=std::fs::read(dir.join(file)){
+    fonts.font_data.insert(file.to_owned(),egui::FontData::from_owned(bytes).into());loaded.push(file.to_owned());
+  }}
+  let family=fonts.families.entry(egui::FontFamily::Proportional).or_default();
+  for name in loaded.into_iter().rev(){family.insert(0,name);}
+  ctx.set_fonts(fonts);
  }
+ #[cfg(not(windows))] {let _=(ctx,language);}
 }
 pub fn apply(ctx:&egui::Context,dark:bool){
  let mut s=(*ctx.style()).clone();
