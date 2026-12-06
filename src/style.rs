@@ -36,9 +36,18 @@ pub fn cube(ui:&mut egui::Ui,size:f32){let (r,_)=ui.allocate_exact_size(egui::ve
 
 pub fn full_card<R>(ui:&mut egui::Ui,add:impl FnOnce(&mut egui::Ui)->R)->R{
  let width=(ui.available_width()-26.0).max(0.0);
- card(ui).show(ui,|ui|{ui.set_min_width(width);add(ui)}).inner
+ card(ui).show(ui,|ui|{ui.set_min_width(width);ui.set_max_width(width);ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);add(ui)}).inner
 }
 pub fn danger(text:&str)->egui::Button<'_>{
  egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(Color32::from_rgb(151,57,74))
 }
 pub fn section(ui:&mut egui::Ui,text:&str){ui.label(RichText::new(text).strong().size(18.0));}
+
+#[cfg(windows)]
+pub fn admin_button(ui:&mut egui::Ui,enabled:bool,text:&str)->egui::Response{
+ let r=ui.add_enabled(enabled,egui::Button::new(format!("    {text}")));
+ let x=r.rect.left()+8.0;let y=r.rect.center().y-7.0;
+ let p=|a:f32,b:f32|egui::pos2(x+a,y+b);
+ ui.painter().add(egui::Shape::convex_polygon(vec![p(0.,0.),p(7.,0.),p(7.,14.),p(2.,10.),p(0.,6.)],Color32::from_rgb(44,118,210),Stroke::NONE));
+ ui.painter().add(egui::Shape::convex_polygon(vec![p(7.,0.),p(14.,0.),p(14.,6.),p(12.,10.),p(7.,14.)],Color32::from_rgb(243,193,52),Stroke::NONE));r
+}

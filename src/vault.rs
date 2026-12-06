@@ -37,7 +37,7 @@ fn read_key(path:&Path)->Result<Zeroizing<String>,String>{
  if data.len()>131072{return Err("Key file exceeds size limit".into())}
  Ok(data)
 }
-pub fn import(name:&str,path:&str)->Result<KeyInfo,String>{
+fn read_pair(path:&str)->Result<(Zeroizing<String>,Option<Zeroizing<String>>),String>{
  let path=Path::new(path.trim());
  let private_path=private_path(path);
  let selected_public=path!=private_path.as_path();
@@ -47,8 +47,11 @@ pub fn import(name:&str,path:&str)->Result<KeyInfo,String>{
  let pub_path=std::path::PathBuf::from(pub_path);
  let companion_path=if selected_public{path}else{&pub_path};
  let companion=if selected_public||companion_path.exists(){Some(read_key(companion_path).map_err(|_|"Cannot read companion public key")?)}else{None};
- store(name,&private,companion.as_deref().map(String::as_str))
+ Ok((private,companion))
 }
+pub fn import(name:&str,path:&str)->Result<KeyInfo,String>{let (private,companion)=read_pair(path)?;store(name,&private,companion.as_deref().map(String::as_str))}
+pub fn verify_file(path:&str)->Result<KeyInfo,String>{let (private,companion)=read_pair(path)?;parse_pair(&private,companion.as_deref().map(String::as_str)).map(|(_,info)|info)}
+pub fn verify_text(private:&str)->Result<KeyInfo,String>{if private.len()>131072{return Err("Key file exceeds size limit".into())}parse_pair(private,None).map(|(_,info)|info)}
 pub fn import_text(name:&str,private:&str)->Result<KeyInfo,String>{
  if private.len()>131072{return Err("Key file exceeds size limit".into())}
  store(name,private,None)
@@ -114,4 +117,24 @@ pub fn check_agent()->Result<bool,String>{
   assert!(parse_pair(&private,Some(&other.public_key().to_openssh().unwrap())).is_err());
   assert!(parse_pair(&private,None).is_ok());
  }
+}
+
+#[cfg(windows)]
+pub fn start_agent()->Result<bool,String>{
+ use std::os::windows::process::CommandExt;
+ let root=std::env::var_os("WINDIR").unwrap_or_else(||"C:\\Windows".into());
+ let powershell=std::path::PathBuf::from(root).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+ let command=r#"$ErrorActionPreference='Stop'
+ try {
+ $argsLine = '-NoProfile -NonInteractive -Command "$ErrorActionPreference=''Stop''; if ((Get-Service -Name ssh-agent).StartType -eq ''Disabled'') { Set-Service -Name ssh-agent -StartupType Manual }; Start-Service -Name ssh-agent"'
+ $p=Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList $argsLine -Verb RunAs -Wait -PassThru -ErrorAction Stop
+ exit $p.ExitCode
+ } catch { exit 1 }"#;
+ let mut child=Command::new(powershell).args(["-NoProfile","-NonInteractive","-Command",command]).creation_flags(0x08000000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|"Cannot request administrator privileges")?;
+ let deadline=std::time::Instant::now()+std::time::Duration::from_secs(120);
+ loop{match child.try_wait(){
+  Ok(Some(status))=>{if !status.success(){return Err("SSH agent start failed or UAC was cancelled".into())}return check_agent()},
+  Ok(None) if std::time::Instant::now()<deadline=>std::thread::sleep(std::time::Duration::from_millis(200)),
+  _=>{let _=child.kill();let _=child.wait();return Err("SSH agent start timed out; check the service manually".into())}
+ }}
 }

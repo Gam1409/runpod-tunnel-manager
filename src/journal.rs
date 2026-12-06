@@ -56,5 +56,8 @@ pub fn localized(s:&str,ru:bool)->&str{if !ru{return s}match s{
  "Cannot delete saved key"=>"Не удалось удалить сохранённый ключ.",
  "ssh-add failed: check agent service or encrypted key; load passphrase-protected keys interactively"=>"Не удалось загрузить ключ: проверьте службу агента или пароль ключа.",
  "Cannot launch ssh-add; enable Windows OpenSSH Authentication Agent"=>"Не удалось запустить ssh-add. Включите службу OpenSSH Authentication Agent.",
+ "Cannot request administrator privileges"=>"Не удалось запросить права администратора.",
+ "SSH agent start failed or UAC was cancelled"=>"Не удалось запустить SSH-агент или запрос UAC отменён.",
+ "SSH agent start timed out; check the service manually"=>"Время запуска SSH-агента истекло. Проверьте службу вручную.",
  _=>s}}
 #[cfg(test)]mod tests{use super::*;#[test]fn severity(){assert_eq!(classify("SSH failed"),Level::Error);assert_eq!(classify("Retry limit reached"),Level::Warning);assert_eq!(classify("Pod list refreshed."),Level::Info);}#[test]fn translation(){assert_eq!(localized("Pod list refreshed.",true),"Список Pods обновлён.");assert_eq!(localized("unknown detail",true),"unknown detail");}}
