@@ -8,3 +8,5 @@ Version 0.5: refreshed purple-cube visual identity, readable dashboard, onboardi
 0.5.1: fixed page headings and independent scroll positions, compact dashboard, split-view profile library/editor, timestamped searchable journal, improved localization. Existing purple cube identity retained.
 
 0.5.2: explicitly confirmed start of an existing stopped Pod. Fresh state and compute-rate checks before the paid action; no automatic start or paid retries. Refreshes provisioning status.
+
+0.5.3: native key file picker, .pub companion resolution, private-key paste, validated public/private pair, SHA256 fingerprints, agent status and inline import feedback.

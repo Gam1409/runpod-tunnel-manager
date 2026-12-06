@@ -6,13 +6,13 @@ use zeroize::Zeroizing;
 use profile::{Settings,Forward,Profile};
 use api::{Client,Pod};
 use tunnel::Tunnel;
-enum Event{Pods(Result<Vec<Pod>,String>),Connected(u64,Result<Tunnel,String>),Health(u64,Vec<(String,bool)>),Operation(Result<String,String>),Started(Result<Pod,String>),Balance(Result<f64,String>)}
+enum Event{Pods(Result<Vec<Pod>,String>),Connected(u64,Result<Tunnel,String>),Health(u64,Vec<(String,bool)>),Operation(Result<String,String>),Started(Result<Pod,String>),Balance(Result<f64,String>), Agent(Result<bool,String>), KeyTest(Result<String,String>)}
 struct App{
  settings:Settings,key:Zeroizing<String>,pods:Vec<Pod>,selected:String,section:usize,
  tunnel:Option<Tunnel>,wanted:bool,epoch:u64,retry:Instant,attempt:u32,connecting:bool,
  pending:bool,health_pending:bool,health_at:Instant,health:Vec<(String,bool)>,
  tx:Sender<Event>,rx:Receiver<Event>,logs:Vec<journal::Entry>,status:String,log_query:String,log_level:usize,
- gateway:String,key_name:String,key_path:String,confirm_stop:bool,confirm_bootstrap:bool,confirm_start:bool,
+ gateway:String,key_name:String,key_path:String,key_paste:Zeroizing<String>,paste_mode:bool,key_feedback:Option<(bool,String)>,agent_pending:bool,agent_status:Option<(bool,String)>,key_cache:std::collections::HashMap<String,Result<vault::KeyInfo,String>>,delete_key:Option<String>,confirm_stop:bool,confirm_bootstrap:bool,confirm_start:bool,
  balance:Option<f64>,balance_pending:bool,settings_dirty:bool,pods_loaded:bool,last_theme:Option<bool>,profile_json:String, next_refresh:Instant, #[cfg(windows)] tray:Option<tray::Tray>, #[cfg(windows)] tray_attempted:bool,
 }
 impl App{
@@ -20,7 +20,7 @@ impl App{
   let(tx,rx)=mpsc::channel();let mut logs=vec![];
   let settings=Settings::load().unwrap_or_else(|e|{logs.push(journal::Entry::new(format!("Settings: {e}"),journal::Level::Warning));Settings::default()});
   let key=keyring::Entry::new("RunPodTunnelManager","api").ok().and_then(|e|e.get_password().ok()).unwrap_or_default();
-  Self{settings,key:Zeroizing::new(key),pods:vec![],selected:String::new(),section:0,tunnel:None,wanted:false,epoch:0,retry:Instant::now(),attempt:0,connecting:false,pending:false,health_pending:false,health_at:Instant::now(),health:vec![],tx,rx,logs,status:"Ready. Refresh Pods to begin.".into(),log_query:String::new(),log_level:0,gateway:String::new(),key_name:String::new(),key_path:String::new(),confirm_stop:false,confirm_bootstrap:false,confirm_start:false,balance:None,balance_pending:false,settings_dirty:false,pods_loaded:false,last_theme:None,profile_json:String::new(),next_refresh:Instant::now(),#[cfg(windows)] tray:None,#[cfg(windows)] tray_attempted:false}
+  Self{settings,key:Zeroizing::new(key),pods:vec![],selected:String::new(),section:0,tunnel:None,wanted:false,epoch:0,retry:Instant::now(),attempt:0,connecting:false,pending:false,health_pending:false,health_at:Instant::now(),health:vec![],tx,rx,logs,status:"Ready. Refresh Pods to begin.".into(),log_query:String::new(),log_level:0,gateway:String::new(),key_name:String::new(),key_path:String::new(),key_paste:Zeroizing::new(String::new()),paste_mode:false,key_feedback:None,agent_pending:false,agent_status:None,key_cache:std::collections::HashMap::new(),delete_key:None,confirm_stop:false,confirm_bootstrap:false,confirm_start:false,balance:None,balance_pending:false,settings_dirty:false,pods_loaded:false,last_theme:None,profile_json:String::new(),next_refresh:Instant::now(),#[cfg(windows)] tray:None,#[cfg(windows)] tray_attempted:false}
  }
  fn note(&mut self,s:impl Into<String>){let s=s.into();let level=journal::classify(&s);if self.logs.len()>=500{self.logs.remove(0);}self.logs.push(journal::Entry::new(s.clone(),level));self.status=s;}
  fn save(&mut self){match self.settings.save(){Ok(())=>{self.settings_dirty=false;self.note("Settings saved.");},Err(e)=>self.note(e)}}
@@ -35,7 +35,7 @@ impl App{
   self.connecting=true;self.note("Resolving fresh Pod address...");
   thread::spawn(move||{let result=(||{let p=Client::new(&key)?.pod(&id)?;let public=if !profile.identity.is_empty(){Some(vault::add_to_agent(&profile.identity)?)}else{None};Tunnel::open(&p,&profile,public.as_deref())})();let _=tx.send(Event::Connected(epoch,result));});
  }
- fn idle(&self)->bool{!self.wanted&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start}
+ fn idle(&self)->bool{!self.wanted&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.agent_pending&&self.delete_key.is_none()}
  fn events(&mut self){
   while let Ok(e)=self.rx.try_recv(){match e{
    Event::Pods(r)=>{self.pending=false;match r{Ok(p)=>{self.pods_loaded=true;self.pods=p;if !self.wanted&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.pods.iter().any(|p|p.id==self.selected){self.selected=self.pods.first().map(|p|p.id.clone()).unwrap_or_default();}if !self.logs.iter().any(|e|e.message=="Pod list refreshed."){self.note("Pod list refreshed.");}},Err(e)=>self.note(e)}},
@@ -43,6 +43,8 @@ impl App{
    Event::Connected(epoch,r)=>{self.connecting=false;if epoch==self.epoch&&self.wanted{match r{Ok(t)=>{self.tunnel=Some(t);self.health_at=Instant::now();self.note("SSH process started. Checking services...");},Err(e)=>{self.note(e);self.retry();}}}},
    Event::Health(epoch,h)=>{self.health_pending=false;if epoch==self.epoch&&self.tunnel.is_some(){if h.iter().all(|(_,ok)|*ok){self.attempt=0;}self.health=h;}},
    Event::Started(r)=>{self.pending=false;match r{Ok(p)=>{let status=p.status.clone();if let Some(row)=self.pods.iter_mut().find(|row|row.id==p.id){*row=p;}else{self.pods.push(p);}self.note(format!("Start request accepted. Pod status: {status}"));},Err(e)=>self.note(e)}self.next_refresh=Instant::now()+Duration::from_secs(3);self.refresh();self.refresh_balance();}
+   Event::Agent(r)=>{self.agent_pending=false;let (ok,msg)=match r{Ok(true)=>(true,"SSH agent is running and has keys".to_owned()),Ok(false)=>(true,"SSH agent is running, no keys loaded".to_owned()),Err(e)=>(false,e)};self.agent_status=Some((ok,msg.clone()));self.note(msg);}
+   Event::KeyTest(r)=>{self.agent_pending=false;let (ok,msg)=match r{Ok(_)=>(true,"Selected key loaded into SSH agent".to_owned()),Err(e)=>(false,e)};self.agent_status=Some((ok,msg.clone()));self.note(msg);}
    Event::Operation(r)=>{self.pending=false;match r{Ok(s)=>self.note(s),Err(e)=>self.note(e)}self.refresh();}
   }}
   let error=self.tunnel.as_mut().and_then(|t|if t.alive(){None}else{Some(t.error())});
@@ -238,14 +240,95 @@ impl App{
    }
   });
  }
- fn keys(&mut self,ui:&mut egui::Ui){let ru=self.settings.russian;
-  ui.label(tr(ru,"Private keys are stored in Windows Credential Manager, not in profiles.","Приватные ключи хранятся в диспетчере учётных данных Windows, а не в профилях."));
-  let idle=self.idle();ui.add_enabled_ui(idle,|ui|{
-   ui.label(tr(ru,"Key name","Имя ключа"));ui.text_edit_singleline(&mut self.key_name);ui.label(tr(ru,"Local OpenSSH private key path (matching .pub required)","Путь к приватному ключу OpenSSH (нужен .pub)"));ui.text_edit_singleline(&mut self.key_path);
-   if ui.button(tr(ru,"Import key","Импорт ключа")).clicked(){if self.settings.keys.contains(&self.key_name){self.note("Key name already exists.");}else{match vault::import(&self.key_name,&self.key_path){Ok(())=>{self.settings.keys.push(self.key_name.clone());self.save();},Err(e)=>self.note(e)}}}
-   for k in self.settings.keys.clone(){ui.horizontal(|ui|{ui.label(&k);if ui.button(tr(ru,"Copy public key","Копировать публичный ключ")).clicked(){match vault::public(&k){Ok(s)=>ui.ctx().copy_text(s),Err(e)=>self.note(e)}}if ui.button(tr(ru,"Delete saved key","Удалить ключ")).clicked(){match vault::delete(&k){Ok(())=>{self.settings.keys.retain(|v|v!=&k);for p in &mut self.settings.profiles{if p.identity==k{p.identity.clear();}}self.save();},Err(e)=>self.note(e)}}});}
-  });ui.label(tr(ru,"Deleting a saved key does not remove it from the running SSH agent.","Удаление сохранённого ключа не удаляет его из работающего SSH-агента."));
+ fn keys(&mut self,ui:&mut egui::Ui){
+  let ru=self.settings.russian;let idle=self.idle();
+  let saved_count=self.settings.keys.len();
+  style::full_card(ui,|ui|{
+   ui.horizontal_wrapped(|ui|{
+    style::section(ui,tr(ru,"SSH agent","SSH-агент Windows"));
+    if ui.add_enabled(!self.agent_pending,egui::Button::new(tr(ru,"Check agent","Проверить агент"))).clicked(){self.agent_pending=true;let tx=self.tx.clone();thread::spawn(move||{let _=tx.send(Event::Agent(vault::check_agent()));});}
+    if self.agent_pending{ui.spinner();}
+   });
+   if let Some((ok,msg))=&self.agent_status{ui.colored_label(if *ok{style::GREEN}else{style::AMBER},journal::localized(msg,ru));}
+   else{ui.label(egui::RichText::new(tr(ru,"Required to use stored private keys.","Необходим для использования сохранённых приватных ключей.")).weak());}
+   ui.label(egui::RichText::new(tr(ru,"If unavailable, enable OpenSSH Authentication Agent in Windows Services.","Если агент недоступен, запустите службу OpenSSH Authentication Agent в Windows.")).weak().small());
+  });
+  style::full_card(ui,|ui|{
+   style::section(ui,tr(ru,"Import SSH key","Добавить SSH-ключ"));
+   ui.label(egui::RichText::new(tr(ru,"Keys are stored in Windows Credential Manager. Nothing is sent to RunPod during import.","Ключи хранятся в диспетчере учётных данных Windows. При импорте ничего не отправляется в RunPod.")).weak());
+   ui.add_enabled_ui(idle,|ui|{
+    ui.label(tr(ru,"Key name","Название ключа"));
+    ui.add(egui::TextEdit::singleline(&mut self.key_name).desired_width(300.0).hint_text("Main"));
+    ui.horizontal_wrapped(|ui|{
+     if ui.selectable_value(&mut self.paste_mode,false,tr(ru,"From file","Из файла")).changed(){use zeroize::Zeroize;self.key_paste.zeroize();self.key_feedback=None;}
+     if ui.selectable_value(&mut self.paste_mode,true,tr(ru,"Paste private key","Вставить приватный ключ")).changed(){self.key_feedback=None;}
+    });
+    if self.paste_mode{
+     ui.label(tr(ru,"OpenSSH private key text (hidden)","Содержимое приватного ключа OpenSSH (скрыто)"));
+     ui.add(egui::TextEdit::multiline(&mut *self.key_paste).password(true).desired_width(f32::INFINITY).desired_rows(4).hint_text("-----BEGIN OPENSSH PRIVATE KEY-----"));
+     if ui.button(tr(ru,"Clear input","Очистить поле")).clicked(){use zeroize::Zeroize;self.key_paste.zeroize();}
+    }else{
+     ui.label(tr(ru,"Private key or matching .pub file","Приватный ключ или соответствующий файл .pub"));
+     ui.horizontal(|ui|{
+      ui.add(egui::TextEdit::singleline(&mut self.key_path).desired_width((ui.available_width()-115.0).max(100.0)).hint_text("id_ed25519 / id_ed25519.pub"));
+      #[cfg(windows)] if ui.button(tr(ru,"Browse…","Обзор…")).clicked(){
+       let mut dialog=rfd::FileDialog::new().set_title(tr(ru,"Select SSH key","Выберите SSH-ключ"));
+       if let Some(home)=directories::UserDirs::new(){let ssh=home.home_dir().join(".ssh");if ssh.is_dir(){dialog=dialog.set_directory(ssh);}}
+       if let Some(path)=dialog.pick_file(){self.key_path=path.to_string_lossy().into_owned();self.key_feedback=None;}
+      }
+     });
+     ui.label(egui::RichText::new(tr(ru,"Selecting .pub automatically finds the private key next to it. A public key can also be derived from an unencrypted private key.","Если выбран .pub, приватный ключ ищется рядом. Публичный ключ также можно извлечь из незашифрованного приватного ключа.")).weak().small());
+    }
+    let valid=!self.key_name.trim().is_empty()&&if self.paste_mode{!self.key_paste.trim().is_empty()}else{!self.key_path.trim().is_empty()};
+    if ui.add_enabled(valid,style::primary(tr(ru,"Import key","Импортировать ключ"))).clicked(){
+     let name=self.key_name.trim().to_owned();
+     let result=if self.settings.keys.iter().any(|k|k.eq_ignore_ascii_case(&name)){Err("Key name already exists".to_owned())}else if self.paste_mode{vault::import_text(&name,&self.key_paste)}else{vault::import(&name,&self.key_path)};
+     match result{
+      Ok(info)=>{
+       use zeroize::Zeroize;self.key_paste.zeroize();self.key_path.clear();self.key_name.clear();
+       self.key_cache.insert(name.clone(),Ok(info));self.settings.keys.push(name.clone());
+       let p=&mut self.settings.profiles[self.settings.selected];if p.identity.is_empty(){p.identity=name.clone();}
+       self.settings_dirty=true;
+       match self.settings.save(){Ok(())=>{self.settings_dirty=false;self.key_feedback=Some((true,tr(ru,"Key imported and available in profiles.","Ключ импортирован и доступен в профилях.").into()));self.note("SSH key imported.");},Err(e)=>{self.key_feedback=Some((false,format!("{}: {e}",tr(ru,"Key saved, but profile settings could not be saved","Ключ сохранён, но не удалось записать настройки профиля"))));self.note(e);}}
+      },
+      Err(e)=>{self.key_feedback=Some((false,journal::localized(&e,ru).to_owned()));self.note(e);}
+     }
+    }
+   });
+   if let Some((ok,msg))=&self.key_feedback{ui.colored_label(if *ok{style::GREEN}else{style::AMBER},msg);}
+  });
+  style::full_card(ui,|ui|{
+   ui.horizontal(|ui|{style::section(ui,tr(ru,"Saved keys","Сохранённые ключи"));ui.label(egui::RichText::new(saved_count.to_string()).weak());});
+   if self.settings.keys.is_empty(){ui.label(tr(ru,"No saved keys. Import one above or use the system agent in a profile.","Нет сохранённых ключей. Импортируйте ключ выше или выберите системный агент в профиле."));}
+   for k in self.settings.keys.clone(){
+    let info=self.key_cache.entry(k.clone()).or_insert_with(||vault::info(&k)).clone();
+    ui.separator();ui.push_id(&k,|ui|{
+     ui.label(egui::RichText::new(&k).strong().size(17.0));
+     match info{
+      Ok(meta)=>{ui.label(meta.algorithm);ui.add(egui::Label::new(egui::RichText::new(meta.fingerprint).monospace().small()).wrap());},
+      Err(e)=>{ui.colored_label(style::AMBER,journal::localized(&e,ru));}
+     }
+     ui.horizontal_wrapped(|ui|{
+      if ui.button(tr(ru,"Copy public key","Копировать публичный ключ")).clicked(){match vault::public(&k){Ok(s)=>{ui.ctx().copy_text(s);self.key_feedback=Some((true,tr(ru,"Public key copied.","Публичный ключ скопирован.").into()));},Err(e)=>self.key_feedback=Some((false,journal::localized(&e,ru).to_owned()))}}
+      if ui.add_enabled(idle,egui::Button::new(tr(ru,"Load into agent","Загрузить в агент"))).clicked(){self.agent_pending=true;let name=k.clone();let tx=self.tx.clone();thread::spawn(move||{let _=tx.send(Event::KeyTest(vault::add_to_agent(&name)));});}
+      if ui.add_enabled(idle,egui::Button::new(tr(ru,"Use in current profile","Назначить текущему профилю"))).clicked(){self.settings.profiles[self.settings.selected].identity=k.clone();self.settings_dirty=true;self.save();self.key_feedback=Some((true,tr(ru,"Key assigned to current profile.","Ключ назначен текущему профилю.").into()));}
+      if ui.add_enabled(idle,egui::Button::new(tr(ru,"Delete…","Удалить…"))).clicked(){self.delete_key=Some(k.clone());}
+     });
+     if self.delete_key.as_deref()==Some(k.as_str()){
+      ui.label(tr(ru,"Delete this saved credential? The original file and agent keys are not deleted.","Удалить ключ из хранилища? Исходный файл и ключи в агенте не удаляются."));
+      ui.horizontal(|ui|{
+       if ui.add(style::danger(tr(ru,"Confirm delete","Подтвердить удаление"))).clicked(){
+        self.delete_key=None;match vault::delete(&k){Ok(())=>{self.key_cache.remove(&k);self.settings.keys.retain(|v|v!=&k);for p in &mut self.settings.profiles{if p.identity==k{p.identity.clear();}}self.settings_dirty=true;self.save();},Err(e)=>self.key_feedback=Some((false,journal::localized(&e,ru).to_owned()))}
+       }
+       if ui.button(tr(ru,"Cancel","Отмена")).clicked(){self.delete_key=None;}
+      });
+     }
+    });
+   }
+  });
+  if let Some((ok,msg))=&self.key_feedback{ui.colored_label(if *ok{style::GREEN}else{style::AMBER},msg);}
  }
+
 }
 impl eframe::App for App{
  fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
