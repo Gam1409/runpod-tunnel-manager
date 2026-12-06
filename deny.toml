@@ -27,4 +27,9 @@ allow = [
     "Unlicense",
 ]
 
-# Unknown or incompatible expressions fail. Add only documented, reviewed exceptions.
+# Scoped exceptions for the exact audited versions. See docs/LICENSE-AUDIT.md.
+exceptions = [
+    { crate = "option-ext@0.2.0", allow = ["MPL-2.0"] },
+    { crate = "webpki-roots@1.0.12", allow = ["CDLA-Permissive-2.0"] },
+]
+# Unknown or incompatible expressions fail.

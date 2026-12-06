@@ -23,8 +23,11 @@ $env:PATH = "$bin;$env:PATH"
 function Assert-Native([string]$step) { if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)" } }
 New-Item -ItemType Directory -Force compliance | Out-Null
 # Resolve exactly once; every later compilation and audit uses this same lockfile.
-cargo generate-lockfile
-Assert-Native 'Cargo lockfile'
+if (-not (Test-Path Cargo.lock)) {
+ cargo generate-lockfile
+ Assert-Native 'Cargo lockfile'
+}
+Copy-Item Cargo.lock compliance/Cargo.lock
 cargo fetch --locked --target x86_64-pc-windows-msvc
 Assert-Native 'Cargo fetch'
 cargo deny --locked check licenses

@@ -1,7 +1,7 @@
 [Setup]
 AppId=RunPodTunnelManager
 AppName=RunPod Tunnel Manager
-AppVersion=0.5.12
+AppVersion=0.5.13
 LicenseFile=..\LICENSE
 SetupIconFile=..\assets\cube.ico
 DefaultDirName={localappdata}\Programs\RunPod Tunnel Manager

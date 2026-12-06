@@ -6,14 +6,14 @@ use std::{sync::mpsc::{self,Receiver,Sender},thread,time::{Duration,Instant}};
 use zeroize::Zeroizing;
 use profile::{Settings,Forward,Profile};
 use api::{Client,Pod};
-use tunnel::Tunnel;
-enum Event{Pods(Result<Vec<Pod>,String>),Connected(u64,Result<Tunnel,String>),Health(u64,Vec<(String,bool)>),Operation(Result<String,String>),Started(Result<Pod,String>),Balance(Result<f64,String>), Agent(Result<bool,String>), KeyTest(Result<String,String>), ApiCheck(Result<(usize,bool),String>)}
+use tunnel::{Tunnel,HostTrust};
+enum Event{Pods(Result<Vec<Pod>,String>),Connected(u64,Result<Tunnel,String>),Health(u64,Vec<(String,bool)>),Operation(Result<String,String>),Started(Result<Pod,String>),Balance(Result<f64,String>), Agent(Result<bool,String>), KeyTest(Result<String,String>), ApiCheck(Result<(usize,bool),String>),HostApproval(u64,HostTrust),HostNotice(u64,String)}
 struct App{
  settings:Settings,key:Zeroizing<String>,pods:Vec<Pod>,selected:String,section:usize,
  tunnel:Option<Tunnel>,wanted:bool,epoch:u64,retry:Instant,attempt:u32,connecting:bool,
  pending:bool,health_pending:bool,health_at:Instant,health:Vec<(String,bool)>,
  tx:Sender<Event>,rx:Receiver<Event>,logs:Vec<journal::Entry>,status:String,log_query:String,log_level:usize,
- key_name:String,key_path:String,key_paste:Zeroizing<String>,paste_mode:bool,key_feedback:Option<(bool,String)>,agent_pending:bool,api_check_pending:bool,api_feedback:Option<(bool,String)>,agent_status:Option<(bool,String)>,key_cache:std::collections::HashMap<String,Result<vault::KeyInfo,String>>,delete_key:Option<String>,confirm_stop:bool,confirm_bootstrap:bool,confirm_start:bool,new_tunnel:Option<Forward>,
+ key_name:String,key_path:String,key_paste:Zeroizing<String>,paste_mode:bool,key_feedback:Option<(bool,String)>,agent_pending:bool,api_check_pending:bool,api_feedback:Option<(bool,String)>,agent_status:Option<(bool,String)>,key_cache:std::collections::HashMap<String,Result<vault::KeyInfo,String>>,delete_key:Option<String>,confirm_stop:bool,confirm_bootstrap:bool,confirm_start:bool,new_tunnel:Option<Forward>,host_approval:Option<HostTrust>,
  balance:Option<f64>,balance_pending:bool,settings_dirty:bool,pods_loaded:bool,last_theme:Option<bool>,profile_json:String, next_refresh:Instant, #[cfg(windows)] tray:Option<tray::Tray>, #[cfg(windows)] tray_attempted:bool,
 }
 impl App{
@@ -21,27 +21,58 @@ impl App{
   let(tx,rx)=mpsc::channel();let mut logs=vec![];
   let settings=Settings::load().unwrap_or_else(|e|{logs.push(journal::Entry::new(format!("Settings: {e}"),journal::Level::Warning));Settings::default()});
   let key=keyring::Entry::new("RunPodTunnelManager","api").ok().and_then(|e|e.get_password().ok()).unwrap_or_default();
-  Self{settings,key:Zeroizing::new(key),pods:vec![],selected:String::new(),section:0,tunnel:None,wanted:false,epoch:0,retry:Instant::now(),attempt:0,connecting:false,pending:false,health_pending:false,health_at:Instant::now(),health:vec![],tx,rx,logs,status:"Ready. Refresh Pods to begin.".into(),log_query:String::new(),log_level:0,key_name:String::new(),key_path:String::new(),key_paste:Zeroizing::new(String::new()),paste_mode:false,key_feedback:None,agent_pending:false,api_check_pending:false,api_feedback:None,agent_status:None,key_cache:std::collections::HashMap::new(),delete_key:None,confirm_stop:false,confirm_bootstrap:false,confirm_start:false,new_tunnel:None,balance:None,balance_pending:false,settings_dirty:false,pods_loaded:false,last_theme:None,profile_json:String::new(),next_refresh:Instant::now(),#[cfg(windows)] tray:None,#[cfg(windows)] tray_attempted:false}
+  Self{settings,key:Zeroizing::new(key),pods:vec![],selected:String::new(),section:0,tunnel:None,wanted:false,epoch:0,retry:Instant::now(),attempt:0,connecting:false,pending:false,health_pending:false,health_at:Instant::now(),health:vec![],tx,rx,logs,status:"Ready. Refresh Pods to begin.".into(),log_query:String::new(),log_level:0,key_name:String::new(),key_path:String::new(),key_paste:Zeroizing::new(String::new()),paste_mode:false,key_feedback:None,agent_pending:false,api_check_pending:false,api_feedback:None,agent_status:None,key_cache:std::collections::HashMap::new(),delete_key:None,confirm_stop:false,confirm_bootstrap:false,confirm_start:false,new_tunnel:None,host_approval:None,balance:None,balance_pending:false,settings_dirty:false,pods_loaded:false,last_theme:None,profile_json:String::new(),next_refresh:Instant::now(),#[cfg(windows)] tray:None,#[cfg(windows)] tray_attempted:false}
  }
  fn note(&mut self,s:impl Into<String>){let s=s.into();let level=journal::classify(&s);if self.logs.len()>=500{self.logs.remove(0);}self.logs.push(journal::Entry::new(s.clone(),level));self.status=s;}
  fn save(&mut self){match self.settings.save(){Ok(())=>{self.settings_dirty=false;self.note("Settings saved.");},Err(e)=>self.note(e)}}
  fn refresh(&mut self){if self.pending{return}self.pending=true;let key=self.key.clone();let tx=self.tx.clone();thread::spawn(move||{let _=tx.send(Event::Pods(Client::new(&key).and_then(|c|c.pods())));});}
  fn refresh_balance(&mut self){if self.balance_pending{return}self.balance_pending=true;let key=self.key.clone();let tx=self.tx.clone();thread::spawn(move||{let _=tx.send(Event::Balance(Client::new(&key).and_then(|c|c.balance())));});}
- fn disconnect(&mut self){self.wanted=false;self.epoch=self.epoch.wrapping_add(1);self.tunnel.take();self.health.clear();self.note("Disconnected. GPU billing is not stopped.");}
+ fn disconnect(&mut self){self.wanted=false;self.host_approval=None;self.epoch=self.epoch.wrapping_add(1);self.tunnel.take();self.health.clear();self.note("Disconnected. GPU billing is not stopped.");}
  fn retry(&mut self){self.attempt+=1;if self.attempt>=5{self.wanted=false;self.note("Retry limit reached. Inspect the journal.");}else{self.retry=Instant::now()+Duration::from_secs(2u64.pow(self.attempt));}}
  fn connect(&mut self){
   let profile=self.settings.profiles[self.settings.selected].clone();
   if let Err(e)=profile.validate(){self.wanted=false;self.note(e);return}
   let key=self.key.clone();let id=self.selected.clone();let tx=self.tx.clone();let epoch=self.epoch;
+  let approved=self.settings.trusted_hosts.iter().find(|h|h.pod_id==id).cloned();
   self.connecting=true;self.note("Resolving fresh Pod address...");
-  thread::spawn(move||{let result=(||{let p=Client::new(&key)?.pod(&id)?;let public=if !profile.identity.is_empty(){Some(vault::add_to_agent(&profile.identity)?)}else{None};Tunnel::open(&p,&profile,public.as_deref())})();let _=tx.send(Event::Connected(epoch,result));});
+  thread::spawn(move||{
+   let result=(||{
+    let client=Client::new(&key)?;
+    let p=client.pod(&id)?;
+    if p.id!=id||p.status!="RUNNING"{return Err("Pod must already be running".into())}
+    let trust=match HostTrust::fetch(&client,&p){
+     Ok(candidate)=>{
+      if approved.as_ref()!=Some(&candidate){
+       let _=tx.send(Event::HostApproval(epoch,candidate));
+       return Ok(None)
+      }
+      Some(candidate)
+     },
+     Err(e)=>{
+      if let Some(old)=approved{
+       if !old.matches_endpoint(&p){return Err(format!("SSH endpoint changed; cannot verify new host key: {e}"))}
+       let _=tx.send(Event::HostNotice(epoch,format!("RunPod Exec host-key refresh unavailable; using existing approved pin: {e}")));
+       Some(old)
+      }else{
+       let _=tx.send(Event::HostNotice(epoch,format!("Cannot verify SSH host key through RunPod Exec: {e}. Using strict system known_hosts.")));
+       None
+      }
+     }
+    };
+    let public=if !profile.identity.is_empty(){Some(vault::add_to_agent(&profile.identity)?)}else{None};
+    Tunnel::open(&p,&profile,public.as_deref(),trust.as_ref()).map(Some)
+   })();
+   match result{Ok(None)=>{},Ok(Some(t))=>{let _=tx.send(Event::Connected(epoch,Ok(t)));},Err(e)=>{let _=tx.send(Event::Connected(epoch,Err(e)));}}
+  });
  }
- fn idle(&self)->bool{!self.wanted&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.agent_pending&&!self.api_check_pending&&self.delete_key.is_none()&&self.new_tunnel.is_none()}
+ fn idle(&self)->bool{!self.wanted&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.agent_pending&&!self.api_check_pending&&self.delete_key.is_none()&&self.new_tunnel.is_none()&&self.host_approval.is_none()}
  fn events(&mut self){
   while let Ok(e)=self.rx.try_recv(){match e{
-   Event::Pods(r)=>{self.pending=false;match r{Ok(p)=>{self.pods_loaded=true;self.pods=p;if !self.wanted&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&!self.pods.iter().any(|p|p.id==self.selected){self.selected=self.pods.first().map(|p|p.id.clone()).unwrap_or_default();}if !self.logs.iter().any(|e|e.message=="Pod list refreshed."){self.note("Pod list refreshed.");}},Err(e)=>self.note(e)}},
+   Event::Pods(r)=>{self.pending=false;match r{Ok(p)=>{self.pods_loaded=true;self.pods=p;if !self.wanted&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&self.host_approval.is_none()&&!self.pods.iter().any(|p|p.id==self.selected){self.selected=self.pods.first().map(|p|p.id.clone()).unwrap_or_default();}if !self.logs.iter().any(|e|e.message=="Pod list refreshed."){self.note("Pod list refreshed.");}},Err(e)=>self.note(e)}},
    Event::Balance(r)=>{self.balance_pending=false;match r{Ok(v)=>self.balance=Some(v),Err(e)=>{self.balance=None;self.note(e);}}},
-   Event::Connected(epoch,r)=>{self.connecting=false;if epoch==self.epoch&&self.wanted{match r{Ok(t)=>{self.tunnel=Some(t);self.health_at=Instant::now();self.note("SSH process started. Checking services...");},Err(e)=>{self.note(e);self.retry();}}}},
+   Event::HostApproval(epoch,h)=>{self.connecting=false;if epoch==self.epoch&&self.wanted&&h.pod_id==self.selected{self.host_approval=Some(h);self.wanted=false;}}
+   Event::HostNotice(epoch,msg)=>{if epoch==self.epoch{self.note(msg);}}
+   Event::Connected(epoch,r)=>{self.connecting=false;if epoch==self.epoch&&self.wanted{match r{Ok(t)=>{self.tunnel=Some(t);self.health_at=Instant::now();self.note("SSH process started. Checking services...");},Err(e)=>{let trust_error=tunnel::is_host_key_error(&e)||e.contains("cannot verify new host key");self.note(e);if trust_error{self.wanted=false;}else{self.retry();}}}}},
    Event::Health(epoch,h)=>{self.health_pending=false;if epoch==self.epoch&&self.tunnel.is_some(){if h.iter().all(|(_,ok)|*ok){self.attempt=0;}self.health=h;}},
    Event::Started(r)=>{self.pending=false;match r{Ok(p)=>{let status=p.status.clone();if let Some(row)=self.pods.iter_mut().find(|row|row.id==p.id){*row=p;}else{self.pods.push(p);}self.note(format!("Start request accepted. Pod status: {status}"));},Err(e)=>self.note(e)}self.next_refresh=Instant::now()+Duration::from_secs(3);self.refresh();self.refresh_balance();}
    Event::ApiCheck(r)=>{self.api_check_pending=false;let ru=self.settings.language();let(ok,msg)=match r{Ok((count,billing))=>(true,format!("{}: {count}. {}",tr(ru,"Pods accessible","Доступ к Pods подтверждён"),if billing{tr(ru,"Balance available.","Баланс доступен.")}else{tr(ru,"Balance unavailable; check billing permissions.","Баланс недоступен: проверьте права billing:read.")})),Err(e)=>(false,journal::localized(&e,ru).to_owned())};self.api_feedback=Some((ok,msg.clone()));self.note(msg);}
@@ -51,7 +82,7 @@ impl App{
   }}
   let error=self.tunnel.as_mut().and_then(|t|if t.alive(){None}else{Some(t.error())});
   if let Some(e)=error{self.tunnel.take();self.health.clear();let trust_error=tunnel::is_host_key_error(&e);self.note(e);if trust_error{self.wanted=false;self.note("Host key verification failed. Automatic reconnect paused; verify the host key before reconnecting.");}else{self.retry();}}
-  if self.wanted&&self.tunnel.is_none()&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&Instant::now()>=self.retry{self.connect();}
+  if self.wanted&&self.tunnel.is_none()&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&self.host_approval.is_none()&&Instant::now()>=self.retry{self.connect();}
   if self.tunnel.is_some()&&!self.health_pending&&Instant::now()>=self.health_at{
    self.health_pending=true;self.health_at=Instant::now()+Duration::from_secs(5);
    let epoch=self.epoch;let tx=self.tx.clone();let forwards=self.settings.profiles[self.settings.selected].forwards.clone();
@@ -92,7 +123,7 @@ impl App{
      if ui.add_enabled(idle&&can_start&&!self.key.is_empty(),style::primary(tr(ru,"Start Pod...","Запустить Pod…"))).on_hover_text(tr(ru,"Start existing Pod. Compute billing resumes.","Запуск существующего Pod возобновит оплату вычислений.")).clicked(){self.confirm_start=true;}
     } else if ui.add_enabled(idle&&running,style::primary(tr(ru,"Connect","Подключиться"))).clicked(){self.wanted=true;self.attempt=0;self.epoch=self.epoch.wrapping_add(1);self.retry=Instant::now();}
     if ui.add_enabled(self.wanted||self.connecting||self.tunnel.is_some(),egui::Button::new(tr(ru,"Disconnect tunnels","Отключить туннели"))).clicked(){self.disconnect();}
-    if ui.add_enabled(!self.pending&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&running,style::danger(tr(ru,"Stop Pod...","Остановить Pod…"))).clicked(){self.confirm_stop=true;}
+    if ui.add_enabled(!self.pending&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&self.host_approval.is_none()&&running,style::danger(tr(ru,"Stop Pod...","Остановить Pod…"))).clicked(){self.confirm_stop=true;}
    });
    if let Some(p)=self.pods.iter().find(|p|p.id==self.selected){
     if matches!(p.status.as_str(),"STARTING"|"PROVISIONING"){ui.horizontal(|ui|{ui.spinner();ui.label(tr(ru,"Pod is starting. Connect when it is running.","Pod запускается. Подключение будет доступно после перехода в RUNNING."));});}
@@ -139,6 +170,46 @@ impl App{
 
    });
   });
+ }
+ fn host_trust_dialog(&mut self,ctx:&egui::Context){
+  let Some(candidate)=self.host_approval.clone()else{return};
+  let ru=self.settings.language();
+  let old=self.settings.trusted_hosts.iter().find(|h|h.pod_id==candidate.pod_id);
+  let changed=old.is_some();
+  let modal=egui::Modal::new(egui::Id::new("host_trust")).frame(style::confirmation_frame(ctx)).show(ctx,|ui|{
+   ui.set_width((ctx.screen_rect().width()-96.0).clamp(240.0,520.0));
+   ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);
+   ui.spacing_mut().item_spacing.y=10.0;
+   let title=if changed{tr(ru,"SSH host identity changed","Ключ SSH-хоста изменился")}else{tr(ru,"Verify SSH host","Проверка SSH-хоста")};
+   ui.colored_label(style::AMBER,egui::RichText::new(title).size(23.0).strong());
+   ui.label(format!("Pod: {}",candidate.pod_id));
+   ui.monospace(format!("[{}]:{}",candidate.ip,candidate.port));
+   ui.add_space(8.0);
+   ui.label(tr(ru,"Host public key retrieved through authenticated RunPod Exec. This is the server identity, not your personal SSH key.","Публичный ключ сервера получен через авторизованный RunPod Exec. Это ключ сервера, а не ваш личный SSH-ключ."));
+   if let Some(old)=old{ui.label(tr(ru,"Previous fingerprint","Прежний отпечаток"));ui.add(egui::Label::new(egui::RichText::new(&old.fingerprint).monospace()).wrap());}
+   ui.label(tr(ru,"New fingerprint (Ed25519)","Новый отпечаток (Ed25519)"));
+   ui.add(egui::Label::new(egui::RichText::new(&candidate.fingerprint).monospace().strong()).wrap());
+   if ui.small_button(tr(ru,"Copy fingerprint","Копировать отпечаток")).clicked(){ui.ctx().copy_text(candidate.fingerprint.clone());}
+   ui.colored_label(style::AMBER,tr(ru,"Confirm only if you recognize this Pod and expect its SSH identity. A changed key can indicate a recreated container or an attack.","Подтверждайте только если узнаёте этот Pod и ожидаете такой ключ. Изменение ключа может означать пересоздание контейнера или атаку."));
+   ui.add_space(10.0);ui.separator();ui.add_space(10.0);
+   let mut choice=0;
+   ui.horizontal_wrapped(|ui|{
+    if ui.button(tr(ru,"Cancel","Отмена")).clicked(){choice=1;}
+    if ui.add_enabled(!self.pending&&candidate.pod_id==self.selected&&!self.confirm_stop&&!self.confirm_start&&!self.confirm_bootstrap,style::primary(tr(ru,"Trust and connect","Доверять и подключиться"))).clicked(){choice=2;}
+   });
+   choice
+  });
+  let choice=modal.inner;
+  if choice==0&&!modal.should_close(){return}
+  self.host_approval=None;
+  if choice!=2{return}
+  let previous=self.settings.trusted_hosts.clone();
+  self.settings.trusted_hosts.retain(|h|h.pod_id!=candidate.pod_id);
+  self.settings.trusted_hosts.push(candidate);
+  match self.settings.save(){
+   Ok(())=>{self.settings_dirty=false;self.wanted=true;self.attempt=0;self.epoch=self.epoch.wrapping_add(1);self.retry=Instant::now();self.note("SSH host key approved.");},
+   Err(e)=>{self.settings.trusted_hosts=previous;self.note(format!("Cannot save SSH host key: {e}"));}
+  }
  }
  fn add_tunnel_dialog(&mut self,ctx:&egui::Context){
   let Some(mut draft)=self.new_tunnel.take()else{return};
@@ -477,7 +548,7 @@ impl eframe::App for App{
  fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
   self.events();let ru=self.settings.language();
   #[cfg(windows)] {if !self.tray_attempted{self.tray_attempted=true;match tray::Tray::new(ctx.clone()){Ok(t)=>self.tray=Some(t),Err(e)=>self.note(format!("Tray unavailable: {e}"))}}let actions=self.tray.as_ref().map(|t|t.poll()).unwrap_or_default();for a in actions{match a{tray::Action::Show=>{ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},tray::Action::Disconnect=>self.disconnect(),tray::Action::Quit=>{self.disconnect();ctx.send_viewport_cmd(egui::ViewportCommand::Close);}}}}
-  if !self.key.is_empty()&&Instant::now()>=self.next_refresh{self.next_refresh=Instant::now()+Duration::from_secs(if self.pods.iter().any(|p|matches!(p.status.as_str(),"STARTING"|"PROVISIONING")){5}else{60});if !self.pending&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start{self.refresh();}self.refresh_balance();}
+  if !self.key.is_empty()&&Instant::now()>=self.next_refresh{self.next_refresh=Instant::now()+Duration::from_secs(if self.pods.iter().any(|p|matches!(p.status.as_str(),"STARTING"|"PROVISIONING")){5}else{60});if !self.pending&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&self.host_approval.is_none(){self.refresh();}self.refresh_balance();}
   if self.last_theme!=Some(self.settings.dark){style::apply(ctx,self.settings.dark);self.last_theme=Some(self.settings.dark); }
   egui::SidePanel::left("nav").exact_width(218.0).resizable(false).frame(egui::Frame::new().fill(ctx.style().visuals.window_fill()).inner_margin(egui::Margin::same(16))).show(ctx,|ui|{
    ui.horizontal(|ui|{style::cube(ui,40.0);ui.vertical(|ui|{ui.label(egui::RichText::new("RunPod").strong().size(21.0));ui.label(egui::RichText::new("Tunnel Manager").size(14.0));});});
@@ -535,6 +606,7 @@ impl eframe::App for App{
   });
   self.confirmations(ctx);
   self.add_tunnel_dialog(ctx);
+  self.host_trust_dialog(ctx);
   ctx.request_repaint_after(Duration::from_millis(250));
  }
 }

@@ -20,3 +20,9 @@ ignore-build-dependencies = false
 ignore-dev-dependencies = true
 ignore-transitive-dependencies = false
 workarounds = ["chrono", "ring", "rustls", "bitvec"]
+
+# Scoped notices for packages accepted by deny.toml.
+[option-ext]
+accepted = ["MPL-2.0"]
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]

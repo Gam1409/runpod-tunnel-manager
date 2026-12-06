@@ -22,7 +22,7 @@ impl Profile{
 }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
-pub struct Settings {pub profiles:Vec<Profile>,pub keys:Vec<String>,pub selected:usize,pub dark:bool,pub russian:bool,pub language:Option<crate::i18n::Language>}
+pub struct Settings {pub profiles:Vec<Profile>,pub keys:Vec<String>,pub selected:usize,pub dark:bool,pub russian:bool,pub language:Option<crate::i18n::Language>,pub trusted_hosts:Vec<crate::tunnel::HostTrust>}
 impl Default for Settings {
  fn default()->Self{
   let p=|name:&str,forwards:Vec<Forward>|Profile{name:name.into(),identity:String::new(),forwards};
@@ -32,7 +32,7 @@ impl Default for Settings {
    p("KoboldCpp",vec![Forward::new("Kobold",15001,5001,"")]),
    p("ComfyUI",vec![Forward::new("ComfyUI",18188,8188,"")]),
    p("Ollama",vec![Forward::new("Ollama",11434,11434,"/api/tags")]),
-   p("JupyterLab",vec![Forward::new("Jupyter",18888,8888,"")])],keys:vec![],selected:0,dark:true,russian:true,language:None}
+   p("JupyterLab",vec![Forward::new("Jupyter",18888,8888,"")])],keys:vec![],selected:0,dark:true,russian:true,language:None,trusted_hosts:vec![]}
  }
 }
 fn path()->Result<PathBuf,String>{directories::ProjectDirs::from("io","RunPodTunnelManager","RunPodTunnelManager").map(|p|p.config_dir().join("settings.json")).ok_or("Cannot locate configuration directory".into())}
