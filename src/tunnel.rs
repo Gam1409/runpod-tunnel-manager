@@ -12,7 +12,7 @@ impl Tunnel {
     let mut c=Command::new("ssh");
     c.args(["-N","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ExitOnForwardFailure=yes","-o","ConnectTimeout=10","-o","ServerAliveInterval=20","-o","ServerAliveCountMax=3","-o","ForwardAgent=no","-p",&port.to_string()]);
     for f in profile.forwards.iter().filter(|f|f.enabled){c.args(["-L",&format!("127.0.0.1:{}:127.0.0.1:{}",f.local,f.remote)]);}
-    let public_file=if let Some(public)=public{use std::io::Write;let mut f=tempfile::NamedTempFile::new().map_err(|_|"Cannot create public-key selector")?;f.write_all(public.as_bytes()).map_err(|_|"Cannot write public-key selector")?;c.args(["-o","IdentitiesOnly=yes","-i"]).arg(f.path());Some(f)}else{None};
+    let public_file=if let Some(public)=public{use std::io::Write;let mut f=tempfile::NamedTempFile::new().map_err(|_|"Cannot create public-key selector")?;f.write_all(public.as_bytes()).and_then(|_|f.write_all(b"\n")).map_err(|_|"Cannot write public-key selector")?;c.args(["-o","IdentitiesOnly=yes","-i"]).arg(f.path());Some(f)}else{None};
     c.arg(format!("root@{ip}")).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)] {use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}
     drop(listeners);

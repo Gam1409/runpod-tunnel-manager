@@ -38,7 +38,7 @@ impl App{
  fn idle(&self)->bool{!self.wanted&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap}
  fn events(&mut self){
   while let Ok(e)=self.rx.try_recv(){match e{
-   Event::Pods(r)=>{self.pending=false;match r{Ok(p)=>{self.pods=p;if !self.wanted&&!self.connecting&&!self.pods.iter().any(|p|p.id==self.selected){self.selected=self.pods.first().map(|p|p.id.clone()).unwrap_or_default();}self.note("Pod list refreshed.");},Err(e)=>self.note(e)}},
+   Event::Pods(r)=>{self.pending=false;match r{Ok(p)=>{self.pods=p;if !self.wanted&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.pods.iter().any(|p|p.id==self.selected){self.selected=self.pods.first().map(|p|p.id.clone()).unwrap_or_default();}self.note("Pod list refreshed.");},Err(e)=>self.note(e)}},
    Event::Balance(r)=>{self.balance_pending=false;match r{Ok(v)=>self.balance=Some(v),Err(e)=>{self.balance=None;self.note(e);}}},
    Event::Connected(epoch,r)=>{self.connecting=false;if epoch==self.epoch&&self.wanted{match r{Ok(t)=>{self.tunnel=Some(t);self.health_at=Instant::now();self.note("SSH process started. Checking services...");},Err(e)=>{self.note(e);self.retry();}}}},
    Event::Health(epoch,h)=>{self.health_pending=false;if epoch==self.epoch&&self.tunnel.is_some(){if h.iter().all(|(_,ok)|*ok){self.attempt=0;}self.health=h;}},
@@ -46,7 +46,7 @@ impl App{
   }}
   let error=self.tunnel.as_mut().and_then(|t|if t.alive(){None}else{Some(t.error())});
   if let Some(e)=error{self.tunnel.take();self.health.clear();self.note(e);self.retry();}
-  if self.wanted&&self.tunnel.is_none()&&!self.connecting&&!self.pending&&Instant::now()>=self.retry{self.connect();}
+  if self.wanted&&self.tunnel.is_none()&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&Instant::now()>=self.retry{self.connect();}
   if self.tunnel.is_some()&&!self.health_pending&&Instant::now()>=self.health_at{
    self.health_pending=true;self.health_at=Instant::now()+Duration::from_secs(5);
    let epoch=self.epoch;let tx=self.tx.clone();let forwards=self.settings.profiles[self.settings.selected].forwards.clone();
@@ -60,7 +60,7 @@ impl App{
    ui.group(|ui|{ui.label(tr(ru,"Known active compute / hour","Вычисления в час"));let total:f64=self.pods.iter().filter(|p|p.status=="RUNNING").map(|p|p.cost).sum();ui.heading(format!("${total:.2}"));if let Some(b)=self.balance{if total>0.0{ui.label(format!("~{:.1} h, excluding storage",b/total));}}});
   });
   if self.balance.is_some_and(|b|b<2.0){ui.colored_label(egui::Color32::YELLOW,"Low balance: check running Pods.");}
-  ui.horizontal(|ui|{if ui.add_enabled(!self.pending,egui::Button::new(tr(ru,"Refresh Pods","Обновить Pods"))).clicked(){self.refresh();}if ui.add_enabled(!self.balance_pending,egui::Button::new(tr(ru,"Refresh balance","Обновить баланс"))).clicked(){self.refresh_balance();}});
+  ui.horizontal(|ui|{if ui.add_enabled(!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap,egui::Button::new(tr(ru,"Refresh Pods","Обновить Pods"))).clicked(){self.refresh();}if ui.add_enabled(!self.balance_pending,egui::Button::new(tr(ru,"Refresh balance","Обновить баланс"))).clicked(){self.refresh_balance();}});
   ui.separator();ui.label(tr(ru,"Select Pod","Выбрать Pod"));let idle=self.idle();
   for p in &self.pods{ui.add_enabled_ui(idle,|ui|{ui.radio_value(&mut self.selected,p.id.clone(),format!("{}  |  {}  |  ${:.3}/h",p.name,p.status,p.cost));});}
   ui.separator();ui.label(tr(ru,"Connection profile","Профиль подключения"));
@@ -68,7 +68,7 @@ impl App{
   ui.horizontal(|ui|{
    if ui.add_enabled(idle&&!self.selected.is_empty(),egui::Button::new(tr(ru,"Connect","Подключиться"))).clicked(){self.wanted=true;self.attempt=0;self.epoch=self.epoch.wrapping_add(1);self.retry=Instant::now();}
    if ui.add_enabled(self.wanted||self.connecting||self.tunnel.is_some(),egui::Button::new(tr(ru,"Disconnect tunnels","Отключить туннели"))).clicked(){self.disconnect();}
-   if ui.add_enabled(idle&&!self.selected.is_empty(),egui::Button::new(tr(ru,"Stop Pod...","Остановить Pod…"))).clicked(){self.confirm_stop=true;}
+   if ui.add_enabled(!self.pending&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap&&self.pods.iter().any(|p|p.id==self.selected&&p.status=="RUNNING"),egui::Button::new(tr(ru,"Stop Pod...","Остановить Pod…"))).clicked(){self.confirm_stop=true;}
   });
   ui.label(if self.tunnel.is_some(){"SSH process active"}else if self.connecting{"Connecting..."}else{"Disconnected"});
   for f in &self.settings.profiles[self.settings.selected].forwards{if f.enabled{ui.horizontal(|ui|{ui.label(format!("{}   127.0.0.1:{} → {}",f.name,f.local,f.remote));if let Some((_,ok))=self.health.iter().find(|(n,_)|n==&f.name){ui.colored_label(if *ok{egui::Color32::LIGHT_GREEN}else{egui::Color32::YELLOW},if *ok{"Probe OK"}else{"Not ready"});}if ui.small_button(tr(ru,"Copy URL","Копировать URL")).clicked(){ui.ctx().copy_text(format!("http://127.0.0.1:{}",f.local));}});}}
@@ -110,11 +110,11 @@ impl eframe::App for App{
  fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
   self.events();let ru=self.settings.russian;
   #[cfg(windows)] {if !self.tray_attempted{self.tray_attempted=true;match tray::Tray::new(ctx.clone()){Ok(t)=>self.tray=Some(t),Err(e)=>self.note(format!("Tray unavailable: {e}"))}}let actions=self.tray.as_ref().map(|t|t.poll()).unwrap_or_default();for a in actions{match a{tray::Action::Show=>{ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},tray::Action::Disconnect=>self.disconnect(),tray::Action::Quit=>{self.disconnect();ctx.send_viewport_cmd(egui::ViewportCommand::Close);}}}}
-  if !self.key.is_empty()&&Instant::now()>=self.next_refresh{self.next_refresh=Instant::now()+Duration::from_secs(60);if self.idle(){self.refresh();}self.refresh_balance();}
+  if !self.key.is_empty()&&Instant::now()>=self.next_refresh{self.next_refresh=Instant::now()+Duration::from_secs(60);if !self.pending&&!self.connecting&&!self.confirm_stop&&!self.confirm_bootstrap{self.refresh();}self.refresh_balance();}
   ctx.set_visuals(if self.settings.dark{egui::Visuals::dark()}else{egui::Visuals::light()});
   egui::SidePanel::left("nav").default_width(170.0).show(ctx,|ui|{ui.heading("RunPod");ui.label("Tunnel Manager 0.4");ui.separator();for(i,n)in [tr(ru,"Overview","Главная"),tr(ru,"Profiles","Профили"),tr(ru,"SSH keys","SSH-ключи"),tr(ru,"Journal","Журнал"),tr(ru,"Settings","Настройки")].iter().enumerate(){ui.selectable_value(&mut self.section,i,*n);}ui.separator();ui.label(if self.wanted{tr(ru,"Session active","Сессия активна")}else{tr(ru,"No tunnel session","Нет туннелей")});#[cfg(windows)] if self.tray.is_some()&&ui.button(tr(ru,"Minimize to tray","Свернуть в трей")).clicked(){ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));}});
   egui::TopBottomPanel::bottom("status").show(ctx,|ui|{ui.label(&self.status);if self.settings_dirty{ui.label("Unsaved settings");}});
-  egui::CentralPanel::default().show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|match self.section{0=>self.dashboard(ui),1=>self.profiles(ui),2=>self.keys(ui),3=>{ui.heading(tr(ru,"Event journal","Журнал событий"));for s in &self.logs{ui.label(s);}if ui.button(tr(ru,"Clear","Очистить")).clicked(){self.logs.clear();}},_=>{ui.heading("Settings");ui.label(tr(ru,"RunPod account API key","API-ключ аккаунта RunPod"));ui.add(egui::TextEdit::singleline(&mut *self.key).password(true));if ui.button(tr(ru,"Save API key","Сохранить API-ключ")).clicked(){match keyring::Entry::new("RunPodTunnelManager","api").and_then(|e|e.set_password(&self.key)){Ok(())=>self.note("API credential saved."),Err(_)=>self.note("Cannot save API credential.")}}if ui.checkbox(&mut self.settings.russian,"Русский интерфейс").changed(){self.settings_dirty=true;}if ui.checkbox(&mut self.settings.dark,tr(ru,"Dark theme","Тёмная тема")).changed(){self.settings_dirty=true;}if ui.button(tr(ru,"Save settings","Сохранить настройки")).clicked(){self.save();}}});});
+  egui::CentralPanel::default().show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|match self.section{0=>self.dashboard(ui),1=>self.profiles(ui),2=>self.keys(ui),3=>{ui.heading(tr(ru,"Event journal","Журнал событий"));for s in &self.logs{ui.label(s);}if ui.button(tr(ru,"Clear","Очистить")).clicked(){self.logs.clear();}},_=>{ui.heading(tr(ru,"Settings","Настройки"));ui.label(tr(ru,"RunPod account API key","API-ключ аккаунта RunPod"));ui.add_enabled(self.idle(),egui::TextEdit::singleline(&mut *self.key).password(true));if ui.button(tr(ru,"Save API key","Сохранить API-ключ")).clicked(){match keyring::Entry::new("RunPodTunnelManager","api").and_then(|e|e.set_password(&self.key)){Ok(())=>self.note("API credential saved."),Err(_)=>self.note("Cannot save API credential.")}}if ui.checkbox(&mut self.settings.russian,"Русский интерфейс").changed(){self.settings_dirty=true;}if ui.checkbox(&mut self.settings.dark,tr(ru,"Dark theme","Тёмная тема")).changed(){self.settings_dirty=true;}if ui.button(tr(ru,"Save settings","Сохранить настройки")).clicked(){self.save();}}});});
   ctx.request_repaint_after(Duration::from_millis(250));
  }
 }
