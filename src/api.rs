@@ -46,7 +46,7 @@ impl Client {
   if p.id!=id||!p.can_start(){return Err("Pod is no longer eligible to start. Refresh its status.".into())}
   if p.cost>approved_rate+0.000001{return Err("Pod compute rate increased. Refresh and confirm the new price.".into())}
   let r=self.http.post(format!("{}/pods/{id}/action",self.base)).bearer_auth(&*self.key).json(&json!({"action":"start"})).send().map_err(|_|"Start request failed; actual state may have changed. Refresh before retrying.")?;
-  if !r.status().is_success(){return Err(format!("Start HTTP {} (409 may indicate capacity, usage limits or invalid state)",r.status()))}
+  if !r.status().is_success(){return Err(self.action_error("Start",r))}
   let v:Value=r.json().map_err(|_|"Start response invalid; refresh actual Pod status")?;
   let updated=parse_pod(&v)?;
   if updated.id!=id{return Err("Unexpected start response; refresh actual Pod status".into())}
@@ -55,7 +55,20 @@ impl Client {
  pub fn stop(&self,id:&str)->Result<(),String>{
   if !valid_id(id){return Err("Invalid Pod ID".into())}
   let r=self.http.post(format!("{}/pods/{id}/action",self.base)).bearer_auth(&*self.key).json(&json!({"action":"stop"})).send().map_err(|_|"Stop request failed; check actual Pod status")?;
-  if r.status().is_success(){Ok(())}else{Err(format!("Stop HTTP {}",r.status()))}
+  if r.status().is_success(){Ok(())}else{Err(self.action_error("Stop",r))}
+ }
+ fn action_error(&self,action:&str,r:reqwest::blocking::Response)->String{
+  use std::io::Read;
+  let status=r.status();let mut bytes=Vec::new();
+  let _=r.take(8192).read_to_end(&mut bytes);
+  let body=String::from_utf8_lossy(&bytes);
+  let detail=match serde_json::from_str::<Value>(&body){
+   Ok(v)=>["message","error","detail","title"].iter().find_map(|k|v[*k].as_str().filter(|s|!s.trim().is_empty())).map(str::to_owned).or_else(||v["error"]["message"].as_str().map(str::to_owned)).unwrap_or_default(),
+   Err(_)=>if body.trim_start().starts_with('<'){String::new()}else{body.into_owned()}
+  };
+  let safe=detail.replace(self.key.as_str(),"[redacted]").chars().filter(|c|!c.is_control()).take(700).collect::<String>();
+  let hint=match status.as_u16(){400 if action=="Start"=>"RunPod can refuse a stopped Pod when its original host has no free GPUs. Check the RunPod console.",409=>"Check Pod state, account limits and capacity.",403=>"Check API permissions.",429=>"Rate limit; do not retry a paid action automatically.",_=>""};
+  format!("{action} HTTP {status}{}{}",if safe.is_empty(){String::new()}else{format!(": {safe}")},if hint.is_empty(){String::new()}else{format!(" — {hint}")})
  }
  pub fn exec(&self,id:&str,command:&[&str],env:Option<Value>)->Result<Value,String>{
   if !valid_id(id){return Err("Invalid Pod ID".into())}
@@ -141,6 +154,15 @@ mod contract_tests{
  #[test]fn start_conflict(){
   let(c,h)=mock(vec![("GET /pods/b ","200 OK",r#"{"id":"b","status":"EXITED","cost":0.59,"actions":["start"]}"#),("POST /pods/b/action ","409 Conflict","{}")]);
   assert!(c.start("b",0.59).unwrap_err().contains("409"));h.join().unwrap();
+ }
+
+ #[test]fn start_capacity_error_surfaces_message(){
+  let(c,h)=mock(vec![("GET /pods/b ","200 OK",r#"{"id":"b","status":"EXITED","cost":0.59,"actions":["start"]}"#),("POST /pods/b/action ","400 Bad Request",r#"{"message":"Not enough free GPUs on the host"}"#)]);
+  let err=c.start("b",0.59).unwrap_err();assert!(err.contains("Not enough free GPUs on the host"));assert!(err.contains("400"));h.join().unwrap();
+ }
+ #[test]fn action_error_redacts_api_key(){
+  let(c,h)=mock(vec![("GET /pods/b ","200 OK",r#"{"id":"b","status":"EXITED","cost":0.59,"actions":["start"]}"#),("POST /pods/b/action ","400 Bad Request",r#"{"message":"Rejected mock-token"}"#)]);
+  let err=c.start("b",0.59).unwrap_err();assert!(!err.contains("mock-token"));assert!(err.contains("[redacted]"));h.join().unwrap();
  }
 
 }
