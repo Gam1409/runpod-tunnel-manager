@@ -57,3 +57,6 @@ Mandatory pinned-tool license checks and generated notices/SBOM for Windows x64 
 
 ## v0.5.13
 Host identity registration retrieves the Ed25519 public key through authenticated RunPod Exec and requests explicit approval for new or changed identity/endpoint. Approval is saved per Pod; OpenSSH uses an isolated temporary pinned known_hosts and empty config with strict checking. The system known_hosts is untouched. If Exec is unavailable, an already approved matching endpoint pin is retained; without a pin only strict system known_hosts may be used. Failed identity checks stop retries. License gate exceptions limited to reviewed option-ext 0.2.0 and webpki-roots 1.0.12; see LICENSE-AUDIT.md. CI and live Windows verification pending.
+
+## v0.5.14 Windows OpenSSH session files
+Fix reported `Can't open user config file ... Permission denied`. Replaced open NamedTempFile handles with closed, ordinary files in a per-session TempDir. Directory lifetime is retained until the child exits; strict host-key pinning remains unchanged. Windows-native OpenSSH regression test verifies config parsing (`ssh -G`), known_hosts lookup and public key readability without contacting a remote host. Deterministic config-access failures stop automatic reconnect. Actual user-machine connection remains to be verified.

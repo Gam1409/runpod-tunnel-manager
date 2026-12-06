@@ -72,7 +72,7 @@ impl App{
    Event::Balance(r)=>{self.balance_pending=false;match r{Ok(v)=>self.balance=Some(v),Err(e)=>{self.balance=None;self.note(e);}}},
    Event::HostApproval(epoch,h)=>{self.connecting=false;if epoch==self.epoch&&self.wanted&&h.pod_id==self.selected{self.host_approval=Some(h);self.wanted=false;}}
    Event::HostNotice(epoch,msg)=>{if epoch==self.epoch{self.note(msg);}}
-   Event::Connected(epoch,r)=>{self.connecting=false;if epoch==self.epoch&&self.wanted{match r{Ok(t)=>{self.tunnel=Some(t);self.health_at=Instant::now();self.note("SSH process started. Checking services...");},Err(e)=>{let trust_error=tunnel::is_host_key_error(&e)||e.contains("cannot verify new host key");self.note(e);if trust_error{self.wanted=false;}else{self.retry();}}}}},
+   Event::Connected(epoch,r)=>{self.connecting=false;if epoch==self.epoch&&self.wanted{match r{Ok(t)=>{self.tunnel=Some(t);self.health_at=Instant::now();self.note("SSH process started. Checking services...");},Err(e)=>{let permanent=tunnel::is_host_key_error(&e)||tunnel::is_config_error(&e)||e.contains("cannot verify new host key");self.note(e);if permanent{self.wanted=false;}else{self.retry();}}}}},
    Event::Health(epoch,h)=>{self.health_pending=false;if epoch==self.epoch&&self.tunnel.is_some(){if h.iter().all(|(_,ok)|*ok){self.attempt=0;}self.health=h;}},
    Event::Started(r)=>{self.pending=false;match r{Ok(p)=>{let status=p.status.clone();if let Some(row)=self.pods.iter_mut().find(|row|row.id==p.id){*row=p;}else{self.pods.push(p);}self.note(format!("Start request accepted. Pod status: {status}"));},Err(e)=>self.note(e)}self.next_refresh=Instant::now()+Duration::from_secs(3);self.refresh();self.refresh_balance();}
    Event::ApiCheck(r)=>{self.api_check_pending=false;let ru=self.settings.language();let(ok,msg)=match r{Ok((count,billing))=>(true,format!("{}: {count}. {}",tr(ru,"Pods accessible","Доступ к Pods подтверждён"),if billing{tr(ru,"Balance available.","Баланс доступен.")}else{tr(ru,"Balance unavailable; check billing permissions.","Баланс недоступен: проверьте права billing:read.")})),Err(e)=>(false,journal::localized(&e,ru).to_owned())};self.api_feedback=Some((ok,msg.clone()));self.note(msg);}
@@ -81,7 +81,7 @@ impl App{
    Event::Operation(r)=>{self.pending=false;match r{Ok(s)=>self.note(s),Err(e)=>self.note(e)}self.refresh();}
   }}
   let error=self.tunnel.as_mut().and_then(|t|if t.alive(){None}else{Some(t.error())});
-  if let Some(e)=error{self.tunnel.take();self.health.clear();let trust_error=tunnel::is_host_key_error(&e);self.note(e);if trust_error{self.wanted=false;self.note("Host key verification failed. Automatic reconnect paused; verify the host key before reconnecting.");}else{self.retry();}}
+  if let Some(e)=error{self.tunnel.take();self.health.clear();let trust_error=tunnel::is_host_key_error(&e);self.note(e);if trust_error{self.wanted=false;self.note("Host key verification failed. Automatic reconnect paused; verify the host key before reconnecting.");}else if tunnel::is_config_error(&self.status){self.wanted=false;self.note("SSH configuration access failed. Automatic reconnect paused.");}else{self.retry();}}
   if self.wanted&&self.tunnel.is_none()&&!self.connecting&&!self.pending&&!self.confirm_stop&&!self.confirm_bootstrap&&!self.confirm_start&&self.host_approval.is_none()&&Instant::now()>=self.retry{self.connect();}
   if self.tunnel.is_some()&&!self.health_pending&&Instant::now()>=self.health_at{
    self.health_pending=true;self.health_at=Instant::now()+Duration::from_secs(5);

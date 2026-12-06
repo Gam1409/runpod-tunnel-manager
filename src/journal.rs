@@ -16,6 +16,7 @@ pub fn classify(s:&str)->Level{
 }
 pub fn localized(s:&str,lang:crate::i18n::Language)->&str{if lang!=crate::i18n::Language::Russian{return s}match s{
  "Host key verification failed. Automatic reconnect paused; verify the host key before reconnecting."=>"Проверка ключа SSH-хоста не пройдена. Автоподключение остановлено; проверьте ключ хоста перед подключением.",
+ "SSH configuration access failed. Automatic reconnect paused."=>"Не удалось прочитать конфигурацию SSH. Автоматические повторные подключения остановлены.",
  "SSH host key approved."=>"Ключ SSH-хоста подтверждён.",
  "Sending paid start request..."=>"Отправка запроса платного запуска…",
  "Pod list refreshed."=>"Список Pods обновлён.",
