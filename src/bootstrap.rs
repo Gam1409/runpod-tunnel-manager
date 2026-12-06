@@ -305,13 +305,9 @@ mod tests {
 
     #[test]
     fn gateway_success_requires_exit_zero_and_stdout_marker() {
-        assert!(gateway_result(
-            true,
-            "0",
-            "apt output\r\nRUNPOD_SSH_SETUP_COMPLETE\r\n",
-            ""
-        )
-        .is_ok());
+        assert!(
+            gateway_result(true, "0", "apt output\r\nRUNPOD_SSH_SETUP_COMPLETE\r\n", "").is_ok()
+        );
         let err = gateway_result(true, "0", "gateway banner", COMPLETE).unwrap_err();
         assert!(err.contains("missing RUNPOD_SSH_SETUP_COMPLETE"));
         assert!(err.contains("gateway banner"));
@@ -325,8 +321,7 @@ mod tests {
     #[test]
     fn capture_keeps_tail_and_does_not_accept_truncated_marker() {
         let mut f = tempfile::tempfile().unwrap();
-        f.write_all(&[b'x'; OUTPUT_LIMIT as usize * 2])
-            .unwrap();
+        f.write_all(&[b'x'; OUTPUT_LIMIT as usize * 2]).unwrap();
         writeln!(f, "\n{COMPLETE}").unwrap();
         let tail = read_tail(&mut f).unwrap();
         assert!(tail.len() <= OUTPUT_LIMIT as usize);
