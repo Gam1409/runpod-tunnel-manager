@@ -1,16 +1,61 @@
-use serde::{Deserialize,Serialize};
-#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
-#[serde(rename_all="snake_case")]
-pub enum Language{Russian,English,German,French,Italian,Chinese,Japanese,Thai,Korean}
-impl Language{
- pub const ALL:[Self;9]=[Self::Russian,Self::English,Self::German,Self::French,Self::Italian,Self::Chinese,Self::Japanese,Self::Thai,Self::Korean];
- pub fn name(self)->&'static str{match self{Self::Russian=>"Русский",Self::English=>"English",Self::German=>"Deutsch",Self::French=>"Français",Self::Italian=>"Italiano",Self::Chinese=>"简体中文",Self::Japanese=>"日本語",Self::Thai=>"ไทย",Self::Korean=>"한국어"}}
- fn index(self)->Option<usize>{match self{Self::Russian|Self::English=>None,Self::German=>Some(0),Self::French=>Some(1),Self::Italian=>Some(2),Self::Chinese=>Some(3),Self::Japanese=>Some(4),Self::Thai=>Some(5),Self::Korean=>Some(6)}}
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    Russian,
+    English,
+    German,
+    French,
+    Italian,
+    Chinese,
+    Japanese,
+    Thai,
+    Korean,
 }
-pub fn tr<'a>(lang:Language,en:&'a str,ru:&'a str)->&'a str{
- if lang==Language::Russian{return ru}
- let Some(index)=lang.index()else{return en};
- match en{
+impl Language {
+    pub const ALL: [Self; 9] = [
+        Self::Russian,
+        Self::English,
+        Self::German,
+        Self::French,
+        Self::Italian,
+        Self::Chinese,
+        Self::Japanese,
+        Self::Thai,
+        Self::Korean,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Russian => "Русский",
+            Self::English => "English",
+            Self::German => "Deutsch",
+            Self::French => "Français",
+            Self::Italian => "Italiano",
+            Self::Chinese => "简体中文",
+            Self::Japanese => "日本語",
+            Self::Thai => "ไทย",
+            Self::Korean => "한국어",
+        }
+    }
+    fn index(self) -> Option<usize> {
+        match self {
+            Self::Russian | Self::English => None,
+            Self::German => Some(0),
+            Self::French => Some(1),
+            Self::Italian => Some(2),
+            Self::Chinese => Some(3),
+            Self::Japanese => Some(4),
+            Self::Thai => Some(5),
+            Self::Korean => Some(6),
+        }
+    }
+}
+pub fn tr<'a>(lang: Language, en: &'a str, ru: &'a str) -> &'a str {
+    if lang == Language::Russian {
+        return ru;
+    }
+    let Some(index) = lang.index() else { return en };
+    match en{
   "Pods accessible"=>["Zugriff auf Pods bestätigt","Accès aux Pods confirmé","Accesso ai Pod confermato","已确认 Pod 访问权限","Pod へのアクセスを確認済み","ยืนยันการเข้าถึง Pod แล้ว","Pod 접근 권한 확인됨"][index],
   "Balance available."=>["Guthaben verfügbar.","Solde disponible.","Saldo disponibile.","余额可用。","残高を取得できました。","ตรวจสอบยอดเงินได้","잔액 조회 가능."][index],
   "Balance unavailable; check billing permissions."=>["Guthaben nicht verfügbar; Abrechnungsrechte prüfen.","Solde indisponible ; vérifiez les droits de facturation.","Saldo non disponibile; controllare i permessi di fatturazione.","无法获取余额，请检查计费权限。","残高を取得できません。請求権限を確認してください。","ไม่สามารถตรวจสอบยอดเงินได้ โปรดตรวจสอบสิทธิ์การเรียกเก็บเงิน","잔액 조회 불가. 결제 권한을 확인하세요."][index],
@@ -175,4 +220,20 @@ pub fn tr<'a>(lang:Language,en:&'a str,ru:&'a str)->&'a str{
   _=>en
  }
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn all_languages_translate(){for lang in Language::ALL{assert!(!tr(lang,"Settings","Настройки").is_empty());if lang!=Language::English{assert_ne!(tr(lang,"Settings","Настройки"),"Settings");}}}#[test]fn unknown_falls_back(){assert_eq!(tr(Language::Japanese,"unknown","неизвестно"),"unknown");}}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_languages_translate() {
+        for lang in Language::ALL {
+            assert!(!tr(lang, "Settings", "Настройки").is_empty());
+            if lang != Language::English {
+                assert_ne!(tr(lang, "Settings", "Настройки"), "Settings");
+            }
+        }
+    }
+    #[test]
+    fn unknown_falls_back() {
+        assert_eq!(tr(Language::Japanese, "unknown", "неизвестно"), "unknown");
+    }
+}

@@ -60,3 +60,6 @@ Host identity registration retrieves the Ed25519 public key through authenticate
 
 ## v0.5.14 Windows OpenSSH session files
 Fix reported `Can't open user config file ... Permission denied`. Replaced open NamedTempFile handles with closed, ordinary files in a per-session TempDir. Directory lifetime is retained until the child exits; strict host-key pinning remains unchanged. Windows-native OpenSSH regression test verifies config parsing (`ssh -G`), known_hosts lookup and public key readability without contacting a remote host. Deterministic config-access failures stop automatic reconnect. Actual user-machine connection remains to be verified.
+
+## v0.5.15 Clippy cleanup
+Applied verified rustfmt diffs from CI to 12 Rust files. Fixed possible_missing_else, op_ref, items_after_test_module and manual_clamp warnings from v0.5.13. Clippy is now mandatory with -D warnings; no lint suppression. Formatting check is mandatory. Compilation and Windows verification pending.

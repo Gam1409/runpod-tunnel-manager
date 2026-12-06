@@ -19,17 +19,11 @@ jobs:
           name: RunPod-Tunnel-Manager-Compliance
           path: compliance/
           if-no-files-found: warn
-      - name: Formatting check (advisory until baseline is formatted)
+      - name: Formatting check
+        run: cargo fmt --all -- --check
+      - name: Clippy (strict)
         shell: pwsh
-        run: |
-          cargo fmt --all -- --check
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "Existing formatting debt; review rustfmt diff above."
-            exit 0
-          }
-      - name: Clippy (advisory baseline)
-        shell: pwsh
-        run: cargo clippy --locked --all-targets -- --cap-lints warn
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Ensure native Windows OpenSSH Client is available
         shell: pwsh
         run: |
@@ -67,7 +61,7 @@ jobs:
           path: dist/RunPodTunnelManager-Setup.exe
 
   draft-release:
-    name: Prepare v0.5.14 draft release
+    name: Prepare v0.5.15 draft release
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -75,7 +69,7 @@ jobs:
       contents: write
       actions: read
     concurrency:
-      group: draft-release-0.5.14
+      group: draft-release-0.5.15
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7.0.1
@@ -86,29 +80,29 @@ jobs:
           version=$(awk -F '"' '/^version = "/ {print $2; exit}' Cargo.toml)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8.0.2
-        if: steps.version.outputs.version == '0.5.14'
+        if: steps.version.outputs.version == '0.5.15'
         with:
           pattern: RunPod-Tunnel-Manager-*
           path: release-assets
           merge-multiple: true
       - name: Create draft with Windows assets and checksums
-        if: steps.version.outputs.version == '0.5.14'
+        if: steps.version.outputs.version == '0.5.15'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v0.5.14
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v0.5.14") | .id')
+          tag=v0.5.15
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v0.5.15") | .id')
           if [ -n "$existing" ]; then
             echo "Release already exists; refusing to overwrite its assets."
             exit 0
           fi
           mkdir -p dist-release
-          cp release-assets/runpod-tunnel-manager.exe dist-release/RunPodTunnelManager-0.5.14-portable.exe
-          cp release-assets/RunPodTunnelManager-Setup.exe dist-release/RunPodTunnelManager-0.5.14-setup.exe
-          cp release-assets/source.zip dist-release/RunPodTunnelManager-0.5.14-source.zip
+          cp release-assets/runpod-tunnel-manager.exe dist-release/RunPodTunnelManager-0.5.15-portable.exe
+          cp release-assets/RunPodTunnelManager-Setup.exe dist-release/RunPodTunnelManager-0.5.15-setup.exe
+          cp release-assets/source.zip dist-release/RunPodTunnelManager-0.5.15-source.zip
           cp LICENSE dist-release/LICENSE.txt
           cp release-assets/THIRD_PARTY_LICENSES.html release-assets/SBOM.cdx.json release-assets/Cargo.lock release-assets/windows-dependency-tree.txt dist-release/
           (cd dist-release && sha256sum *.exe *.zip *.txt *.html *.json Cargo.lock > SHA256SUMS.txt)
-          gh release create "$tag" dist-release/*.exe dist-release/*.zip dist-release/LICENSE.txt dist-release/THIRD_PARTY_LICENSES.html dist-release/SBOM.cdx.json dist-release/Cargo.lock dist-release/windows-dependency-tree.txt dist-release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RunPod Tunnel Manager 0.5.14" --notes-file docs/releases/v0.5.14.md --draft --prerelease
+          gh release create "$tag" dist-release/*.exe dist-release/*.zip dist-release/LICENSE.txt dist-release/THIRD_PARTY_LICENSES.html dist-release/SBOM.cdx.json dist-release/Cargo.lock dist-release/windows-dependency-tree.txt dist-release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RunPod Tunnel Manager 0.5.15" --notes-file docs/releases/v0.5.15.md --draft --prerelease
