@@ -6,11 +6,24 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Formatting check (advisory until baseline is formatted)
+        shell: pwsh
+        run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Existing formatting debt; review rustfmt diff above."
+            exit 0
+          }
+      - name: Clippy (advisory baseline)
+        shell: pwsh
+        run: cargo clippy --all-targets -- --cap-lints warn
       - run: cargo test
       - run: cargo build --release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: RunPod-Tunnel-Manager-Windows
           path: target/release/runpod-tunnel-manager.exe
@@ -21,7 +34,7 @@ jobs:
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc installer/RunPodTunnelManager.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: RunPod-Tunnel-Manager-Setup
           path: dist/RunPodTunnelManager-Setup.exe

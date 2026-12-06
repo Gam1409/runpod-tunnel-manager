@@ -86,7 +86,6 @@ pub fn add_to_agent(name:&str)->Result<String,String>{
  let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
  loop {match child.try_wait(){Ok(Some(s))=>return if s.success(){Ok(public)}else{Err("ssh-add failed: check agent service or encrypted key; load passphrase-protected keys interactively".into())},Ok(None) if std::time::Instant::now()<deadline=>std::thread::sleep(std::time::Duration::from_millis(100)),_=>{let _=child.kill();let _=child.wait();return Err("ssh-add timed out".into())}}}
 }
-pub fn file_public(path:&str)->Result<String,String>{let p=Path::new(path);if !p.is_file(){return Err("Key file not found".into())}std::fs::read_to_string(format!("{path}.pub")).map_err(|_|"Matching .pub file required".into())}
 
 pub fn check_agent()->Result<bool,String>{
  let mut c=Command::new("ssh-add");c.arg("-l").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

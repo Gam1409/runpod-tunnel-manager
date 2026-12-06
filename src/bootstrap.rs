@@ -40,15 +40,6 @@ echo 'RUNPOD_SSH_SETUP_COMPLETE'
 pub fn validate_login(s:&str)->bool {
  !s.is_empty() && s.len()<=256 && s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_') && !s.starts_with('-')
 }
-fn public_key(path:&str)->Result<String,String>{
- if path.trim().is_empty(){return Err("Specify a local SSH private key path; matching .pub file required.".into())}
- let v=std::fs::read_to_string(format!("{path}.pub")).map_err(|_|"Cannot read matching .pub file")?;
- let mut parts=v.trim().split_whitespace();
- let kind=parts.next().ok_or("Missing key type")?;
- let data=parts.next().ok_or("Missing public key data")?;
- if !matches!(kind,"ssh-ed25519"|"ssh-rsa"|"ecdsa-sha2-nistp256"|"ecdsa-sha2-nistp384"|"ecdsa-sha2-nistp521") || data.len()>16384 || !data.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'+'||b==b'/'||b==b'='){return Err("Unsupported or invalid public key".into())}
- Ok(format!("{kind} {data}"))
-}
 pub fn run(login:&str,key_name:&str)->Result<(),String>{
  if !validate_login(login){return Err("Enter the gateway username from RunPod Connect (before @ssh.runpod.io).".into())}
  let key=crate::vault::add_to_agent(key_name)?;
