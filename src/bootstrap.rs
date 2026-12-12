@@ -243,7 +243,7 @@ fn run(login: &str, key_name: &str) -> Result<(), String> {
 pub fn run_exec(client: &crate::api::Client, id: &str, key_name: &str) -> Result<(), String> {
     let public = crate::vault::public(key_name)?;
     let p = client.pod(id)?;
-    if p.status != "RUNNING" {
+    if p.id != id || p.status != "RUNNING" {
         return Err("Pod must already be running".into());
     }
     require_direct_port(p.port)?;

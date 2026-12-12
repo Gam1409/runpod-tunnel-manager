@@ -1,6 +1,7 @@
 package io.runpod.remote
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -89,6 +90,29 @@ fun Overview(s: Dashboard, ru: Boolean, working: Boolean, send: (Command) -> Uni
                 send(Command("tunnels/connect", s.revision, podId, profile = index))
             }
         }
+        val setup = s.sshSetup?.takeIf { it.pod == podId && it.profile == index }
+        val blocked = when {
+            !s.supportsSshSetup -> t("Обновите приложение Windows до версии 0.6.0 или новее.", "Update the Windows app to 0.6.0 or later.")
+            pod?.status != "RUNNING" -> t("Для настройки SSH запустите Pod.", "Start the Pod to configure SSH.")
+            s.locked -> t("Перед настройкой SSH отключите туннели.", "Disconnect tunnels before SSH setup.")
+            !pod.directPort -> t("В RunPod откройте TCP-порт 22 и обновите список.", "Expose TCP port 22 in RunPod and refresh.")
+            profile?.hasSavedKey != true -> t("Назначьте профилю сохранённый SSH-ключ на ПК.", "Assign a saved SSH key to this profile on the PC.")
+            else -> null
+        }
+        OutlinedButton(
+            onClick = { confirmation = Command("ssh/configure", s.revision, podId, profile = index, method = "exec") },
+            enabled = editable && blocked == null,
+            shape = RoundedCornerShape(7.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text(t("Настроить SSH…", "Configure SSH…")) }
+        val message = when (setup?.status) {
+            "running" -> t("ПК настраивает SSH…", "The PC is configuring SSH…")
+            "done" -> t("SSH настроен. Подключитесь и проверьте отпечаток.", "SSH configured. Connect and verify the fingerprint.")
+            "unconfirmed" -> t("Настройка не подтверждена. Перед повтором проверьте Pod и журнал на ПК.", "Setup unconfirmed. Check the Pod and PC journal before retrying.")
+            else -> blocked
+        }
+        if (message != null) Text(message, color = muted, fontSize = 13.sp)
     }
 
     Panel {
@@ -111,7 +135,28 @@ fun Overview(s: Dashboard, ru: Boolean, working: Boolean, send: (Command) -> Uni
             confirmation = Command("pods/stop", s.revision, pod.id)
         }
     }
-    confirmation?.let { cmd ->
+    confirmation?.takeIf { it.action == "ssh/configure" }?.let { cmd ->
+        Confirm(t("Настроить SSH?", "Configure SSH?"), t("Настроить SSH", "Configure SSH"),
+            cancel, false, { confirmation = null }, {
+                confirmation = null
+                send(cmd)
+            }) {
+            Text("${pod?.name} · ${cmd.pod}")
+            Text(t("Профиль", "Profile") + " · ${profile?.name}")
+            Text(t("Приложение на ПК установит или настроит SSH-сервер в выбранном Pod через RunPod Exec и добавит публичный ключ профиля.",
+                "The PC app will install or configure the SSH server in this Pod via RunPod Exec and add the profile’s public key."))
+            if (pod?.hasGateway == true) {
+                Text(t("Если Exec недоступен, можно выбрать SSH Gateway.", "If Exec is unavailable, you can use SSH Gateway."), color = muted)
+                OutlinedButton(onClick = {
+                    confirmation = null
+                    send(cmd.copy(method = "gateway"))
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(7.dp)) {
+                    Text(t("Настроить через Gateway", "Configure via Gateway"), color = palette.onSurface)
+                }
+            }
+        }
+    }
+    confirmation?.takeIf { it.action == "pods/start" || it.action == "pods/stop" }?.let { cmd ->
         val start = cmd.action == "pods/start"
         val title = if (start) t("Запустить Pod", "Start Pod") else t("Остановить Pod", "Stop Pod")
         Confirm("$title?", title, cancel, !start, { confirmation = null }, {
