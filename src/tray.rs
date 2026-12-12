@@ -3,6 +3,7 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem},
     Icon, TrayIcon, TrayIconBuilder,
 };
+#[cfg(windows)]
 #[derive(PartialEq, Eq)]
 pub enum Action {
     Show,

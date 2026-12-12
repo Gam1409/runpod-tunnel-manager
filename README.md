@@ -31,6 +31,12 @@ Built with Rust and egui. Designed for Windows 10 and 11.
 6. Verify the remote SSH host fingerprint through a trusted channel and enroll it in your local known_hosts. The app deliberately refuses unknown or changed host keys.
 7. Click Connect once the Pod is running. Check service readiness, then configure the local AI client.
 
+### Android remote control
+
+Use RunPod Remote on Android 8+ and a desktop build with **Settings → Mobile control**. Connect the phone over Wi-Fi to the PC’s trusted home subnet. Select the private IPv4 interface on the PC, enable access, generate a QR code and scan it on the phone within two minutes. Keep a single desktop instance running. It can be minimized to the tray.
+
+Anyone with the unlocked paired phone can approve billed starts, stop Pods and trust SSH keys. Verify fingerprints independently. Disconnecting tunnels does not stop billing. Use **Revoke access** on the PC to remove a lost phone. See [Android build and LAN setup](android/README.md).
+
 ### Example profiles
 
 | Profile | Local → remote |

@@ -5,6 +5,7 @@ mod i18n;
 mod job;
 mod journal;
 mod profile;
+mod remote;
 mod style;
 mod tray;
 mod tunnel;
@@ -34,6 +35,7 @@ enum Event {
     HostNotice(u64, String),
 }
 struct App {
+    remote: remote::Remote,
     settings: Settings,
     key: Zeroizing<String>,
     pods: Vec<Pod>,
@@ -85,7 +87,6 @@ struct App {
 }
 impl App {
     fn new() -> Self {
-        let (tx, rx) = mpsc::channel();
         let mut logs = vec![];
         let settings = Settings::load().unwrap_or_else(|e| {
             logs.push(journal::Entry::new(
@@ -98,7 +99,12 @@ impl App {
             .ok()
             .and_then(|e| e.get_password().ok())
             .unwrap_or_default();
+        Self::with_settings(settings, key, logs)
+    }
+    fn with_settings(settings: Settings, key: String, logs: Vec<journal::Entry>) -> Self {
+        let (tx, rx) = mpsc::channel();
         Self {
+            remote: remote::Remote::new(),
             settings,
             key: Zeroizing::new(key),
             pods: vec![],
@@ -188,6 +194,13 @@ impl App {
         thread::spawn(move || {
             let _ = tx.send(Event::Balance(Client::new(&key).and_then(|c| c.balance())));
         });
+    }
+    fn request_connection(&mut self) {
+        self.remote.issue = None;
+        self.wanted = true;
+        self.attempt = 0;
+        self.epoch = self.epoch.wrapping_add(1);
+        self.retry = Instant::now();
     }
     fn disconnect(&mut self) {
         self.wanted = false;
@@ -290,6 +303,11 @@ impl App {
         while let Ok(e) = self.rx.try_recv() {
             match e {
                 Event::Pods(r) => {
+                    if r.is_err() {
+                        self.remote.issue = Some("refresh");
+                    } else if self.remote.issue == Some("refresh") {
+                        self.remote.issue = None;
+                    }
                     self.pending = false;
                     match r {
                         Ok(p) => {
@@ -340,11 +358,13 @@ impl App {
                     if epoch == self.epoch && self.wanted {
                         match r {
                             Ok(t) => {
+                                self.remote.issue = None;
                                 self.tunnel = Some(t);
                                 self.health_at = Instant::now();
                                 self.note("SSH process started. Checking services...");
                             }
                             Err(e) => {
+                                self.remote.issue = Some("ssh");
                                 let permanent = tunnel::is_host_key_error(&e)
                                     || tunnel::is_config_error(&e)
                                     || e.contains("cannot verify new host key");
@@ -368,6 +388,7 @@ impl App {
                     }
                 }
                 Event::Started(r) => {
+                    self.remote.issue = r.as_ref().err().map(|_| "start");
                     self.pending = false;
                     match r {
                         Ok(p) => {
@@ -430,6 +451,7 @@ impl App {
                     self.note(msg);
                 }
                 Event::Operation(r) => {
+                    self.remote.issue = r.as_ref().err().map(|_| "operation");
                     self.pending = false;
                     match r {
                         Ok(s) => self.note(s),
@@ -444,6 +466,7 @@ impl App {
             .as_mut()
             .and_then(|t| if t.alive() { None } else { Some(t.error()) });
         if let Some(e) = error {
+            self.remote.issue = Some("ssh");
             self.tunnel.take();
             self.health.clear();
             let trust_error = tunnel::is_host_key_error(&e);
@@ -711,10 +734,7 @@ impl App {
                     )
                     .clicked()
                 {
-                    self.wanted = true;
-                    self.attempt = 0;
-                    self.epoch = self.epoch.wrapping_add(1);
-                    self.retry = Instant::now();
+                    self.request_connection();
                 }
                 if ui
                     .add_enabled(
@@ -951,6 +971,9 @@ impl App {
         if choice != 2 {
             return;
         }
+        self.trust_and_connect(candidate);
+    }
+    fn trust_and_connect(&mut self, candidate: HostTrust) {
         let previous = self.settings.trusted_hosts.clone();
         self.settings
             .trusted_hosts
@@ -959,13 +982,11 @@ impl App {
         match self.settings.save() {
             Ok(()) => {
                 self.settings_dirty = false;
-                self.wanted = true;
-                self.attempt = 0;
-                self.epoch = self.epoch.wrapping_add(1);
-                self.retry = Instant::now();
+                self.request_connection();
                 self.note("SSH host key approved.");
             }
             Err(e) => {
+                self.remote.issue = Some("ssh");
                 self.settings.trusted_hosts = previous;
                 self.note(format!("Cannot save SSH host key: {e}"));
             }
@@ -1160,10 +1181,36 @@ impl App {
         if choice < 2 {
             return;
         }
+        if start || stop {
+            self.pod_action(&p, start);
+            return;
+        }
         let id = p.id;
         let key = self.key.clone();
         let tx = self.tx.clone();
-        if stop {
+        self.pending = true;
+        let identity = self.settings.profiles[self.settings.selected]
+            .identity
+            .clone();
+        thread::spawn(move || {
+            let result = Client::new(&key).and_then(|c| {
+                if choice == 3 {
+                    bootstrap::run_gateway(&c, &id, &identity)
+                } else {
+                    bootstrap::run_exec(&c, &id, &identity)
+                }
+            });
+            let _ = tx.send(Event::Operation(result.map(|_| {
+                "Bootstrap complete. Verify direct host key before connecting.".into()
+            })));
+        });
+    }
+    fn pod_action(&mut self, p: &Pod, start: bool) {
+        self.remote.issue = None;
+        let id = p.id.clone();
+        let key = self.key.clone();
+        let tx = self.tx.clone();
+        if !start {
             self.disconnect();
         }
         self.pending = true;
@@ -1175,29 +1222,13 @@ impl App {
                     Client::new(&key).and_then(|c| c.start(&id, rate)),
                 ));
             });
-        } else if stop {
+        } else {
             thread::spawn(move || {
                 let _ = tx.send(Event::Operation(
                     Client::new(&key)
                         .and_then(|c| c.stop(&id))
                         .map(|_| "Stop request accepted. Verify refreshed status.".into()),
                 ));
-            });
-        } else {
-            let identity = self.settings.profiles[self.settings.selected]
-                .identity
-                .clone();
-            thread::spawn(move || {
-                let result = Client::new(&key).and_then(|c| {
-                    if choice == 3 {
-                        bootstrap::run_gateway(&c, &id, &identity)
-                    } else {
-                        bootstrap::run_exec(&c, &id, &identity)
-                    }
-                });
-                let _ = tx.send(Event::Operation(result.map(|_| {
-                    "Bootstrap complete. Verify direct host key before connecting.".into()
-                })));
             });
         }
     }
@@ -1779,6 +1810,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.events();
+        self.mobile_requests(ctx);
         let ru = self.settings.language();
         #[cfg(windows)]
         {
@@ -2053,6 +2085,7 @@ impl eframe::App for App {
                                         }
                                     }
                                 });
+                                self.remote.settings(ui, ru);
                                 style::full_card(ui, |ui| {
                                     style::section(ui, tr(ru, "Appearance", "Внешний вид"));
                                     ui.label(
