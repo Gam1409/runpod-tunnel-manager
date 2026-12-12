@@ -7,4 +7,4 @@ The project remains GPL-3.0-only. The first cargo-deny run (47692184888) rejecte
 
 Exceptions in deny.toml apply only to these versions. The cargo-about configuration allows those licenses for the corresponding crate names; the version-scoped deny check executes first. Changes to package versions require review.
 
-The release is a draft. Automated license checks are not a substitute for review of actual source contents, bundled resources, third-party notices, Inno Setup licensing and GPL corresponding-source delivery. The build lockfile is included in release assets, but has not yet been committed to the repository. No proprietary OS font files are copied into the distribution.
+The release is a draft. Automated license checks are not a substitute for review of actual source contents, bundled resources, third-party notices, Inno Setup licensing and GPL corresponding-source delivery. The build lockfile is tracked and included in release assets. Review changes to Cargo.lock alongside new dependencies. No proprietary OS font files are copied into the distribution.
