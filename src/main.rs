@@ -26,6 +26,7 @@ enum Event {
     Connected(u64, Result<Tunnel, String>),
     Health(u64, Vec<(String, bool)>),
     Operation(Result<String, String>),
+    SshConfigured(Result<(), String>),
     Started(Result<Pod, String>),
     Balance(Result<f64, String>),
     Agent(Result<bool, String>),
@@ -36,6 +37,7 @@ enum Event {
 }
 struct App {
     remote: remote::Remote,
+    ssh_setup: Option<(&'static str, String, usize)>,
     settings: Settings,
     key: Zeroizing<String>,
     pods: Vec<Pod>,
@@ -105,6 +107,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         Self {
             remote: remote::Remote::new(),
+            ssh_setup: None,
             settings,
             key: Zeroizing::new(key),
             pods: vec![],
@@ -196,6 +199,7 @@ impl App {
         });
     }
     fn request_connection(&mut self) {
+        self.ssh_setup = None;
         self.remote.issue = None;
         self.wanted = true;
         self.attempt = 0;
@@ -449,6 +453,22 @@ impl App {
                     };
                     self.agent_status = Some((ok, msg.clone()));
                     self.note(msg);
+                }
+                Event::SshConfigured(result) => {
+                    self.pending = false;
+                    if let Some((status, _, _)) = &mut self.ssh_setup {
+                        *status = if result.is_ok() {
+                            "done"
+                        } else {
+                            "unconfirmed"
+                        };
+                    }
+                    match result {
+                        Ok(()) => self
+                            .note("Bootstrap complete. Verify direct host key before connecting."),
+                        Err(error) => self.note(error),
+                    }
+                    self.refresh();
                 }
                 Event::Operation(r) => {
                     self.remote.issue = r.as_ref().err().map(|_| "operation");
@@ -1185,27 +1205,31 @@ impl App {
             self.pod_action(&p, start);
             return;
         }
-        let id = p.id;
+        self.configure_ssh(p.id, self.settings.selected, choice == 3);
+    }
+
+    // The local confirmation and a paired phone both dispatch this fixed operation.
+    fn configure_ssh(&mut self, id: String, profile: usize, via_gateway: bool) {
         let key = self.key.clone();
         let tx = self.tx.clone();
+        let identity = self.settings.profiles[profile].identity.clone();
         self.pending = true;
-        let identity = self.settings.profiles[self.settings.selected]
-            .identity
-            .clone();
+        self.remote.issue = None;
+        self.ssh_setup = Some(("running", id.clone(), profile));
+        self.note(format!("Configuring SSH for Pod {id}..."));
         thread::spawn(move || {
             let result = Client::new(&key).and_then(|c| {
-                if choice == 3 {
+                if via_gateway {
                     bootstrap::run_gateway(&c, &id, &identity)
                 } else {
                     bootstrap::run_exec(&c, &id, &identity)
                 }
             });
-            let _ = tx.send(Event::Operation(result.map(|_| {
-                "Bootstrap complete. Verify direct host key before connecting.".into()
-            })));
+            let _ = tx.send(Event::SshConfigured(result));
         });
     }
     fn pod_action(&mut self, p: &Pod, start: bool) {
+        self.ssh_setup = None;
         self.remote.issue = None;
         let id = p.id.clone();
         let key = self.key.clone();

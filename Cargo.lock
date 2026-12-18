@@ -3415,7 +3415,7 @@ dependencies = [
 
 [[package]]
 name = "runpod-tunnel-manager"
-version = "0.5.15"
+version = "0.6.1"
 dependencies = [
  "axum",
  "base64 0.22.1",

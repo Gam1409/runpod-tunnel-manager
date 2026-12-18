@@ -1,8 +1,10 @@
-name: Windows build
+name: Windows and Android build
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  android:
+    uses: ./.github/workflows/android.yml
   build:
     runs-on: windows-latest
     steps:
@@ -60,16 +62,16 @@ jobs:
           name: RunPod-Tunnel-Manager-Setup
           path: dist/RunPodTunnelManager-Setup.exe
 
-  draft-release:
-    name: Prepare v0.5.15 draft release
-    needs: build
+  publish-release:
+    name: Publish v0.6.1 security prerelease
+    needs: [build, android]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
     concurrency:
-      group: draft-release-0.5.15
+      group: publish-release-0.6.1
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7.0.1
@@ -80,29 +82,30 @@ jobs:
           version=$(awk -F '"' '/^version = "/ {print $2; exit}' Cargo.toml)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8.0.2
-        if: steps.version.outputs.version == '0.5.15'
+        if: steps.version.outputs.version == '0.6.1'
         with:
           pattern: RunPod-Tunnel-Manager-*
           path: release-assets
           merge-multiple: true
-      - name: Create draft with Windows assets and checksums
-        if: steps.version.outputs.version == '0.5.15'
+      - name: Publish validated Windows assets
+        if: steps.version.outputs.version == '0.6.1'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v0.5.15
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v0.5.15") | .id')
+          tag=v0.6.1
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v0.6.1") | .id')
           if [ -n "$existing" ]; then
-            echo "Release already exists; refusing to overwrite its assets."
-            exit 0
+            echo "Release already exists; refusing to overwrite or publish an existing draft."
+            exit 1
           fi
           mkdir -p dist-release
-          cp release-assets/runpod-tunnel-manager.exe dist-release/RunPodTunnelManager-0.5.15-portable.exe
-          cp release-assets/RunPodTunnelManager-Setup.exe dist-release/RunPodTunnelManager-0.5.15-setup.exe
-          cp release-assets/source.zip dist-release/RunPodTunnelManager-0.5.15-source.zip
+          cp release-assets/runpod-tunnel-manager.exe dist-release/RunPodTunnelManager-0.6.1-portable.exe
+          cp release-assets/RunPodTunnelManager-Setup.exe dist-release/RunPodTunnelManager-0.6.1-setup.exe
+          cp release-assets/source.zip dist-release/RunPodTunnelManager-0.6.1-source.zip
           cp LICENSE dist-release/LICENSE.txt
           cp release-assets/THIRD_PARTY_LICENSES.html release-assets/SBOM.cdx.json release-assets/Cargo.lock release-assets/windows-dependency-tree.txt dist-release/
           (cd dist-release && sha256sum *.exe *.zip *.txt *.html *.json Cargo.lock > SHA256SUMS.txt)
-          gh release create "$tag" dist-release/*.exe dist-release/*.zip dist-release/LICENSE.txt dist-release/THIRD_PARTY_LICENSES.html dist-release/SBOM.cdx.json dist-release/Cargo.lock dist-release/windows-dependency-tree.txt dist-release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RunPod Tunnel Manager 0.5.15" --notes-file docs/releases/v0.5.15.md --draft --prerelease
+          gh release create "$tag" dist-release/*.exe dist-release/*.zip dist-release/LICENSE.txt dist-release/THIRD_PARTY_LICENSES.html dist-release/SBOM.cdx.json dist-release/Cargo.lock dist-release/windows-dependency-tree.txt dist-release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RunPod Tunnel Manager 0.6.1" --notes-file docs/releases/v0.6.1.md --draft --prerelease
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false

@@ -38,6 +38,17 @@ class ProtocolTest {
         assertFalse(body.has("profile"))
     }
 
+    @Test fun setupUsesOnlyTheSavedProfileAndFixedMethod() {
+        val cmd = Command("ssh/configure", "r2", "p1", profile = 2, method = "exec")
+        val body = cmd.json()
+        assertEquals(4, body.length())
+        assertEquals("p1", body.getString("pod"))
+        assertEquals(2, body.getInt("profile"))
+        assertEquals("r2", body.getString("revision"))
+        assertEquals("exec", body.getString("method"))
+        assertEquals("gateway", cmd.copy(method = "gateway").json().getString("method"))
+    }
+
     @Test fun parseDashboardAndApproval() {
         val s = Dashboard(JSONObject("""{
           "pc":"PC","selected":"a","revision":"rev","profile":0,
@@ -51,6 +62,8 @@ class ProtocolTest {
         assertEquals(1.25, s.hourly, 0.0)
         assertNull(s.balance)
         assertTrue(s.locked)
+        assertFalse(s.supportsSshSetup)
+        assertNull(s.sshSetup)
         assertEquals("old", s.approval?.previous)
         assertEquals(18000, s.profiles.single().tunnels.single().local)
     }

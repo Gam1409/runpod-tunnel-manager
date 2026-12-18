@@ -39,9 +39,11 @@ data class Peer(val id: String, val ip: String, val pin: String, val token: Stri
     }
 }
 
-data class Pod(val id: String, val name: String, val status: String, val cost: Double, val canStart: Boolean)
+data class Pod(val id: String, val name: String, val status: String, val cost: Double, val canStart: Boolean,
+               val directPort: Boolean, val hasGateway: Boolean)
 data class Tunnel(val name: String, val local: Int, val remote: Int)
-data class Profile(val name: String, val valid: Boolean, val tunnels: List<Tunnel>)
+data class Profile(val name: String, val valid: Boolean, val tunnels: List<Tunnel>, val hasSavedKey: Boolean)
+data class SshSetup(val pod: String, val profile: Int, val status: String)
 data class Approval(val pod: String, val endpoint: String, val fingerprint: String, val previous: String?)
 private fun JSONObject.optional(key: String) = if (isNull(key)) null else getString(key)
 private fun <T> JSONObject.list(key: String, parse: (JSONObject) -> T): List<T> {
@@ -61,15 +63,20 @@ class Dashboard(data: JSONObject) {
     val loaded = data.getBoolean("loaded")
     val balance = if (data.isNull("balance")) null else data.getDouble("balance")
     val issue = data.optional("issue")
+    val supportsSshSetup = data.optBoolean("supportsSshSetup")
+    val sshSetup = data.optJSONObject("sshSetup")?.let {
+        SshSetup(it.getString("pod"), it.getInt("profile"), it.getString("status"))
+    }
     val pods = data.list("pods") {
         Pod(it.getString("id"), it.getString("name"), it.getString("status"),
-            it.getDouble("cost"), it.getBoolean("canStart"))
+            it.getDouble("cost"), it.getBoolean("canStart"),
+            it.optBoolean("directPort"), it.optBoolean("hasGateway"))
     }
     val hourly = pods.filter { it.status == "RUNNING" }.sumOf { it.cost }
     val profiles = data.list("profiles") { p ->
         Profile(p.getString("name"), p.getBoolean("valid"), p.list("tunnels") {
             Tunnel(it.getString("name"), it.getInt("local"), it.getInt("remote"))
-        })
+        }, p.optBoolean("hasSavedKey"))
     }
     val health = data.getJSONArray("health").let { checks -> List(checks.length()) { checks.getBoolean(it) } }
     val approval = data.optJSONObject("trust")?.let {
@@ -80,7 +87,8 @@ class Dashboard(data: JSONObject) {
 }
 
 data class Command(val action: String, val revision: String, val pod: String = "",
-                   val profile: Int? = null, val rate: Double? = null, val fingerprint: String? = null) {
+                   val profile: Int? = null, val rate: Double? = null, val fingerprint: String? = null,
+                   val method: String? = null) {
     fun json() = JSONObject().put("revision", revision).put("pod", pod)
-        .put("profile", profile).put("rate", rate).put("fingerprint", fingerprint)
+        .put("profile", profile).put("rate", rate).put("fingerprint", fingerprint).put("method", method)
 }

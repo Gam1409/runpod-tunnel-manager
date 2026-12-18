@@ -1,6 +1,22 @@
 use super::*;
 use crate::App;
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SetupMethod {
+    Exec,
+    Gateway,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupRequest {
+    revision: String,
+    pod: String,
+    profile: usize,
+    method: SetupMethod,
+}
+
 impl App {
     pub(crate) fn mobile_requests(&mut self, ctx: &egui::Context) {
         self.remote.reconcile(ctx, self.section == 4);
@@ -38,7 +54,8 @@ impl App {
             .iter()
             .map(|p| {
                 json!({
-                    "id":p.id,"name":p.name,"status":p.status,"cost":p.cost,"canStart":p.can_start()
+                    "id":p.id,"name":p.name,"status":p.status,"cost":p.cost,"canStart":p.can_start(),
+                    "directPort":p.port.is_some(),"hasGateway":p.gateway.is_some()
                 })
             })
             .collect();
@@ -53,7 +70,7 @@ impl App {
                     .filter(|f| f.enabled)
                     .map(|f| json!({"name":f.name,"local":f.local,"remote":f.remote}))
                     .collect();
-                json!({"name":p.name,"valid":p.validate().is_ok(),"tunnels":tunnels})
+                json!({"name":p.name,"valid":p.validate().is_ok(),"hasSavedKey":!p.identity.is_empty(),"tunnels":tunnels})
             })
             .collect();
         let trust = self.host_approval.as_ref().map(|h| {
@@ -78,7 +95,8 @@ impl App {
             "pods":pods,"profiles":profiles,"selected":self.selected,"profile":self.settings.selected,
             "busy":busy,"hasKey":!self.key.trim().is_empty(),"loaded":self.pods_loaded,
             "connected":self.tunnel.is_some(),"connecting":self.connecting || self.wanted && self.tunnel.is_none(),
-            "trust":trust
+            "trust":trust, "supportsSshSetup":true,
+            "sshSetup":self.ssh_setup.as_ref().map(|(status,pod,profile)|json!({"status":status,"pod":pod,"profile":profile}))
         });
         // A random single-use command ID binds the action to this session and its exact
         // profile, Pod, approval and lifecycle. Health and balance polling are independent.
@@ -136,6 +154,29 @@ impl App {
                 if action == "ssh/approve" {
                     self.trust_and_connect(candidate);
                 }
+            }
+            "ssh/configure" if idle && !active => {
+                let setup: SetupRequest =
+                    serde_json::from_value(body.clone()).map_err(|_| StatusCode::BAD_REQUEST)?;
+                let gateway = matches!(setup.method, SetupMethod::Gateway);
+                if setup.revision != self.remote.revision
+                    || !self.pods.iter().any(|p| {
+                        p.id == setup.pod
+                            && p.status == "RUNNING"
+                            && p.port.is_some()
+                            && (!gateway || p.gateway.is_some())
+                    })
+                    || !self
+                        .settings
+                        .profiles
+                        .get(setup.profile)
+                        .is_some_and(|p| !p.identity.is_empty())
+                {
+                    return Err(StatusCode::CONFLICT);
+                }
+                self.selected = setup.pod.clone();
+                self.settings.selected = setup.profile;
+                self.configure_ssh(setup.pod, setup.profile, gateway);
             }
             "tunnels/connect"
                 if idle
@@ -210,6 +251,56 @@ mod tests {
         app.pods_loaded = true;
         app
     }
+    fn setup(app: &mut App, method: &str) -> Value {
+        json!({"revision":app.mobile_state()["revision"],"profile":0,"pod":"p1","method":method})
+    }
+
+    #[test]
+    fn setup_checks_prerequisites_and_rejects_unrecognized_fields() {
+        let mut app = app();
+        let send = |app: &mut App, method: &str| {
+            let cmd = setup(app, method);
+            app.mobile_action("ssh/configure", &cmd).unwrap_err()
+        };
+        assert_eq!(send(&mut app, "exec"), StatusCode::CONFLICT);
+        app.pods[0].port = Some(2222);
+        assert_eq!(send(&mut app, "exec"), StatusCode::CONFLICT);
+        app.settings.profiles[0].identity = "unavailable:test".into();
+        assert_eq!(send(&mut app, "gateway"), StatusCode::CONFLICT);
+        assert_eq!(send(&mut app, "unknown"), StatusCode::BAD_REQUEST);
+        let mut extra = setup(&mut app, "exec");
+        extra["command"] = json!("unsupported");
+        assert_eq!(
+            app.mobile_action("ssh/configure", &extra).unwrap_err(),
+            StatusCode::BAD_REQUEST
+        );
+        app.wanted = true;
+        assert_eq!(send(&mut app, "exec"), StatusCode::CONFLICT);
+        app.wanted = false;
+        app.pods[0].status = "EXITED".into();
+        assert_eq!(send(&mut app, "exec"), StatusCode::CONFLICT);
+        assert!(!app.pending);
+    }
+
+    #[test]
+    fn setup_dispatches_once_on_desktop_with_local_key() {
+        let mut app = app();
+        app.pods[0].port = Some(2222);
+        // An invalid local key name stops the worker before credential or network access.
+        app.settings.profiles[0].identity = "unavailable:test".into();
+        let cmd = setup(&mut app, "exec");
+        let state = app.mobile_action("ssh/configure", &cmd).unwrap().0;
+        assert_eq!(state["sshSetup"]["status"], "running");
+        assert_eq!(state["busy"], true);
+        assert_eq!(state["profiles"][0]["hasSavedKey"], true);
+        assert!(!state.to_string().contains("unavailable:test"));
+        assert!(app.mobile_action("ssh/configure", &cmd).is_err());
+        assert!(matches!(
+            app.rx.recv_timeout(Duration::from_secs(5)),
+            Ok(crate::Event::SshConfigured(Err(_)))
+        ));
+    }
+
     #[test]
     fn no_private_fields_and_no_command_replay() {
         let mut app = app();

@@ -86,6 +86,7 @@ fn router(bridge: Bridge) -> Router {
         "pods/stop",
         "tunnels/connect",
         "tunnels/disconnect",
+        "ssh/configure",
         "ssh/approve",
         "ssh/reject",
     ] {
